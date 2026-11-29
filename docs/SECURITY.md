@@ -116,7 +116,8 @@ minimal.
   this feature does not publish the asset. Raw response or error text is never
   rendered in Preferences. Automatic checks can be turned off in Preferences
   and send no browsing data (GitHub sees the public endpoint request, the
-  source IP and `MDowser/<version>`).
+  source IP and a fixed `MDowser/<version> (CommonMark; +https)` User-Agent —
+  no platform or user identifiers).
 - Marker fetches share the process's network stack but not a tab's
   cancellation, history or cache entry.
 
@@ -210,7 +211,10 @@ minimal.
   stall, truncated transfer, 5xx/429); content-type rejections, other 4xx and
   cancellations are never retried. A response declaring BOTH an image and a
   concrete non-image Content-Type is rejected; a process-wide
-  texture-budget refusal is retried after a short backoff.
+  texture-budget refusal is retried after a short backoff, bounded by the same
+   `MAX_IMAGE_BUDGET_RETRIES` counter as a saturated global image-job slot; a
+   transient network retry keeps the original wall-clock deadline instead of
+   re-arming it.
 
 ### SVG
 
@@ -235,7 +239,9 @@ minimal.
   accepts, including `filter/**/:…` (comments between the property name and
   the `:`) and the IE star hack `*filter:…`. CSS `filter:` is checked in every
   `<style>` element regardless of `type`, since the renderer may honor the
-  text even for non-`text/css` types.
+  text even for non-`text/css` types. All text/CDATA children of `<style>`
+  are concatenated before the scan, so a leading XML comment cannot hide a
+  declaration from the structural pass while usvg still parses it.
 - `marker`/`pattern` markup is rejected by the same structural pass: a marker
   subtree is re-converted per path vertex, and a pattern's pixmap is sized by
   the PATTERN's own rect (not the rendered target), so a tiny source could
@@ -399,8 +405,9 @@ card and the bookmark/history stores.
   the entry on 304 and replaces it on 200; a 304 that now declares a
   non-Markdown `Content-Type` drops the entry instead (a missing header keeps
   the stored type). `Vary: *` (or over anything but
-  `Accept`/`Accept-Encoding`) is never stored, and `Refresh` forces a
-  revalidation. When none of that yields a fresh copy (unreachable network,
+  `Accept`/`Accept-Encoding`) is never stored, and `Refresh` forces a full
+  network fetch with `Cache-Control: no-cache` — stored `ETag`/`Last-Modified`
+  validators are NOT sent, so it is not a conditional revalidation. When none of that yields a fresh copy (unreachable network,
   every route rejected, a failed revalidation after the cascade), a stored
   copy is served only MARKED as an offline/saved copy in the address bar and
   the page-info card — never as current, and only when one exists; without a

@@ -11,6 +11,8 @@ Makefile text
 *.gz binary
 *.zip binary
 *.deb binary
+*.rpm binary
+*.flatpak binary
 # App assets: raster icons and fonts must stay byte-identical.
 *.png binary
 *.ico binary

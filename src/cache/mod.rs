@@ -870,6 +870,15 @@ fn sweep_stale_clear_dirs(cache_dir: &Path) {
         if !ours {
             continue;
         }
+        // Same rule as the `.tmp.*` sweep in `settings::platform`: the
+        // `<pid>.<time>` suffix identifies a LIVE instance's staging
+        // directory. Removing it mid-clear made that instance's final
+        // `rename` fail and left the clear half done. Unparsable names stay
+        // orphans (pre-existing behavior), and an unknown process API fails
+        // closed by keeping the directory.
+        if crate::settings::temp_owner_is_alive(&name) {
+            continue;
+        }
         let path = entry.path();
         let is_dir = std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_dir());
         if is_dir {

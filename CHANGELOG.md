@@ -26,11 +26,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checksum/privacy checks. (`scripts/check-dist.sh`,
   `scripts/build-dist.sh`, `Makefile`, `.github/workflows/release.yml`,
   `docs/BUILDING.md`, `docs/SECURITY.md`, `docs/CONTRIBUTING.md`.)
+- `check-dist.sh --expect-all` refuses to bless a partial release: it requires
+  the macOS zip, both Linux tarballs and `.deb`s and both Windows zips of the
+  current version instead of accepting whatever subset happens to be in
+  `dist/`. Use it before the documented manual `gh release upload dist/*`.
+  (`scripts/check-dist.sh`, `docs/BUILDING.md`.)
+- The release `verify` job now runs `make validate` before spending minutes on
+  the six cross builds, so a broken desktop entry, AppStream file, man page,
+  RPM spec or Flatpak manifest fails early. (`.github/workflows/release.yml`.)
 
 ### Changed
 
 - Distributable builds now emit the more specific `--remap-path-prefix` first (`$HOME/.cargo` before `$HOME`, and the sandbox cargo directory before its parent). rustc matches remaps on a first-hit basis, so the shorter prefix used to absorb dependency paths into `/build/.cargo` and the documented `/cargo` target never applied. `scripts/lib.sh` also no longer emits a leading, empty flag when `HOME` is unset but `USERPROFILE` is set. (`scripts/lib.sh`, `packaging/rpm/mdowser.spec`, `windows.ps1`, `packaging/flatpak/dev.mdowser.app.yaml`, `docs/BUILDING.md`.)
 - The `mdowser(1)` man page is dated November 2026, matching the current release instead of the October date it inherited. (`packaging/linux/mdowser.1`.)
+- Toolchain resolution without `rustup` on `PATH` now honours the channel pinned in `rust-toolchain.toml` instead of taking the first `stable-*` directory, which could select cargo 1.98 for a crate requiring 1.99. `cargo-zigbuild` is pinned to 0.24.1 with `--locked`, release artifacts are retained for 7 days instead of 1, and the Windows build remaps `CARGO_HOME`/`HOME` as well as `USERPROFILE`. (`Makefile`, `scripts/lib.sh`, `scripts/deps.sh`, `scripts/build-dist.sh`, `windows.ps1`, `.github/workflows/release.yml`, `docs/BUILDING.md`.)
+- Release scripts verify downloaded code before running it: `rustup-init` is checked against the SHA256 published by Rust's dist server (CI and `deps.sh`), and the pinned Flatpak generator is checked against a committed hash. The site-list probe also refuses HTTPS→non-HTTPS redirects. (`.github/workflows/release.yml`, `scripts/deps.sh`, `scripts/sync-builtin-sites.sh`, `docs/SECURITY.md`.)
+- Documentation now matches the code: the README's "only persistent network state" claim is qualified, the Preferences contract lists the Updates/cache cards, `README`/`SECURITY` state the exact User-Agent and refresh semantics, `BUILDING` documents the generator-source hash stamp and the Flatpak 1.98 exception, and `INTERFACE` gives one tab-limit wording. (`README.md`, `docs/ARCHITECTURE.md`, `docs/BUILDING.md`, `docs/SECURITY.md`, `docs/INTERFACE.md`.)
 
 ### Fixed
 
@@ -63,6 +74,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same final gate after refreshing the marker.
   (`scripts/check-dist.sh`, `scripts/build-dist.sh`,
   `.github/workflows/release.yml`, `Makefile`, `docs/BUILDING.md`,
+  `docs/SECURITY.md`.)
+- A same-frame `Ctrl/Cmd+W` now closes the tab that was active when the keys
+  were read, not the History tab opened by `Ctrl+H`/`Cmd+Y` (or a tab selected
+  by `Ctrl/Cmd+1..9` or created by `Ctrl/Cmd+T`) later in that frame.
+  (`src/app/shortcuts.rs`, `docs/INTERFACE.md`.)
+- Find-in-page now records the current match's rect when the match sits in a
+  heading link or the whole-heading fallback, so the sheet confirms the scroll
+  and stops retrying instead of re-issuing it every frame.
+  (`src/viewer/markdown/headings.rs`, `docs/ARCHITECTURE.md`.)
+- Saving a page no longer fails when another writer claims the chosen file name
+  between the free-name check and the no-replace publish: the save re-picks the
+  next browser-style copy name. (`src/app/save.rs`, `docs/INTERFACE.md`.)
+- Favicon probes now share ONE bounded retry counter for both resource
+  shortages. An image job stuck inside a global slot used to re-arm its
+  backoff forever, leaving `has_pending()` true and an idle repaint loop for
+  the whole session. (`src/media/favicon.rs`, `docs/ARCHITECTURE.md`.)
+- CSS `filter:` declarations hidden behind an XML comment or CDATA inside an
+  SVG `<style>` are rejected again: the scan now reads every text child
+  instead of only the first one, so usvg cannot paint a filter the sanitizer
+  believed it had removed. (`src/media/decode/svg.rs`, `docs/SECURITY.md`.)
+- Find, Save, Select all and whole-page copy now act on the tab the shortcut
+  was read for, not on a tab activated by `Ctrl+H`/`Ctrl+Y`/`Ctrl+T` or a
+  restore in the same frame. (`src/app/shortcuts.rs`, `src/app/mod.rs`.)
+- Log redaction no longer collapses ordinary diagnostics that mention both a
+  colon and an unrelated email (`Error: see foo:bar and john@example.com`
+  used to become `example.com`); a split password must have its `@` in the
+  immediately following token. (`src/util.rs`.)
+- A startup cache sweep no longer deletes the live clear-staging directory of
+  another MDowser instance, which used to leave that instance's clear half
+  done. Font generation also uses a PID-scoped temp file, so two builds
+  sharing `OUT_DIR` cannot rename each other's partial blob.
+  (`src/cache/mod.rs`, `src/settings/platform.rs`,
+  `build_support/gen_fonts.rs`.)
+- A transient image network retry no longer re-arms the wall-clock deadline,
+  so one image cannot pin a decode slot for roughly twice the documented
+  timeout. `skip_block` also checks its index before reading it.
+  (`src/media/cache/mod.rs`, `src/viewer/markdown/budget.rs`,
   `docs/SECURITY.md`.)
 
 ## [0.7.4] - 2026-11-18
@@ -140,17 +188,6 @@ credential-redaction hardening and release packaging fixes.
 
 ### Fixed
 
-- A same-frame `Ctrl/Cmd+W` now closes the tab that was active when the keys
-  were read, not the History tab opened by `Ctrl+H`/`Cmd+Y` (or a tab selected
-  by `Ctrl/Cmd+1..9` or created by `Ctrl/Cmd+T`) later in that frame.
-  (`src/app/shortcuts.rs`, `docs/INTERFACE.md`.)
-- Find-in-page now records the current match's rect when the match sits in a
-  heading link or the whole-heading fallback, so the sheet confirms the scroll
-  and stops retrying instead of re-issuing it every frame.
-  (`src/viewer/markdown/headings.rs`, `docs/ARCHITECTURE.md`.)
-- Saving a page no longer fails when another writer claims the chosen file name
-  between the free-name check and the no-replace publish: the save re-picks the
-  next browser-style copy name. (`src/app/save.rs`, `docs/INTERFACE.md`.)
 - An update check that cannot reach GitHub (typically the first automatic
   check racing the network right after launch) no longer leaves the Updates
   card failed until the next week: it retries automatically after 15 s, 1 min

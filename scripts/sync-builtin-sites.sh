@@ -127,7 +127,7 @@ probe_url() {
     # shellcheck disable=SC2086
     for _s in $_stems; do
         _cand="$_or$_s$_qq"
-        _wo="$(curl -sSL --proto '=https' --max-redirs 8 \
+        _wo="$(curl -sSL --proto '=https' --proto-redir '=https' --max-redirs 8 \
             --connect-timeout "$CTO" --max-time "$MTO" --max-filesize 1048576 \
             -o /dev/null -H 'Accept: text/markdown;q=0.8' -A "$UA" \
             -w 'code=%{http_code} type=%{content_type}' "$_cand" 2>/dev/null)"

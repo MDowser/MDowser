@@ -348,13 +348,15 @@ fn strip_split_userinfo(line: &str) -> std::borrow::Cow<'_, str> {
     // e.g. `user:pa ss@host`. There is no `://` to anchor on, so pass 1
     // cannot see it. Scan token starts (start of line or just after ASCII
     // whitespace): a `user:non-numeric-tail` head with no `@` is the first
-    // fragment of a credential, and the `@` in a later token is its
-    // separator. Fail closed and drop the whole run, including the `user:`
-    // prefix (there is no scheme to preserve in this spelling). A head
-    // containing `://` or a path/query/fragment separator was already
-    // handled by pass 1 or has ended the authority, so it is skipped; a
-    // plain `user:pass@host` has its `@` in the head and stays with the
-    // display sanitizer, as documented.
+    // fragment of a credential, and the `@` in the IMMEDIATELY following
+    // token is its separator. Fail closed and drop the whole run, including
+    // the `user:` prefix (there is no scheme to preserve in this spelling).
+    // The token adjacency matters: a prose `foo:bar and john@example.com`
+    // has an intervening word and must not lose the whole sentence to the
+    // redactor. A head containing `://` or a path/query/fragment separator
+    // was already handled by pass 1 or has ended the authority, so it is
+    // skipped; a plain `user:pass@host` has its `@` in the head and stays
+    // with the display sanitizer, as documented.
     let mut start = 0usize;
     while start < bytes.len() {
         if start > 0 && !bytes[start - 1].is_ascii_whitespace() {
@@ -376,10 +378,24 @@ fn strip_split_userinfo(line: &str) -> std::borrow::Cow<'_, str> {
                     && !tail.is_empty()
                     && !tail.bytes().all(|b| b.is_ascii_digit())
                 {
-                    if let Some(rel) = line[head_end..].find(['@', '/', '\\', '?', '#', '\n', '\r'])
+                    // Skip exactly one whitespace run, then examine the next
+                    // token only. Scanning to the first `@` anywhere later on
+                    // the line swallowed unrelated prose (`foo:bar and
+                    // john@example.com` became `example.com`).
+                    let mut next = head_end;
+                    while next < bytes.len() && bytes[next].is_ascii_whitespace() {
+                        next += 1;
+                    }
+                    let mut next_end = next;
+                    while next_end < bytes.len()
+                        && !bytes[next_end].is_ascii_whitespace()
+                        && !matches!(bytes[next_end], b'/' | b'\\' | b'?' | b'#')
                     {
-                        let at = head_end + rel;
-                        if bytes[at] == b'@' && !spans.iter().any(|&(s, e)| at >= s && at < e) {
+                        next_end += 1;
+                    }
+                    if let Some(rel) = line[next..next_end].find('@') {
+                        let at = next + rel;
+                        if !spans.iter().any(|&(s, e)| at >= s && at < e) {
                             spans.push((start, at));
                             start = at + 1;
                             continue;
@@ -1170,6 +1186,13 @@ mod tests {
         assert_eq!(
             strip_credentials_for_log("blocked: user:pa ss@host"),
             "blocked: host"
+        );
+        // An intervening prose word is not a password separator: the whole
+        // diagnostic must survive. The old "first @ later on the line" scan
+        // collapsed this to `example.com`.
+        assert_eq!(
+            strip_credentials_for_log("Error: see foo:bar and john@example.com"),
+            "Error: see foo:bar and john@example.com"
         );
         // A path already ended the authority: an email further down the
         // line must not pull that path into the redacted span.

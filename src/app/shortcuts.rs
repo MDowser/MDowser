@@ -209,10 +209,10 @@ impl MdowserApp {
             self.windows.close_windows();
         }
         if want_save {
-            // The page on screen is read and written NOW (`save_page`), so a
-            // navigation later in the frame cannot swap the document after
-            // the shortcut was read.
-            self.save_page();
+            // The page on screen is read and written NOW, and it is the tab
+            // that was active when the keys were read: a Ctrl+T/Ctrl+H in the
+            // same frame activates a different tab afterwards.
+            self.save_page_indexed(active_before);
         }
         // Zoom keys change the factor only: `App::ui` applies it to the
         // context before drawing, so the frame responds immediately.
@@ -234,13 +234,15 @@ impl MdowserApp {
         if want_focus {
             self.focus_address = true;
         }
+        // Find belongs to the tab the keys were read for, not to a tab
+        // activated by a same-frame Ctrl+H / Ctrl+Y / Ctrl+T / restore.
         if want_find {
-            if let Some(tab) = self.tabs.get_mut(self.active) {
+            if let Some(tab) = self.tabs.get_mut(active_before) {
                 tab.find.show(tab.doc_generation);
             }
         }
         if want_find_next {
-            if let Some(tab) = self.tabs.get_mut(self.active) {
+            if let Some(tab) = self.tabs.get_mut(active_before) {
                 if tab.find.total > 0 {
                     tab.find.current = (tab.find.current + 1) % tab.find.total;
                     tab.find.scroll_to_current = true;
@@ -248,7 +250,7 @@ impl MdowserApp {
             }
         }
         if want_find_prev {
-            if let Some(tab) = self.tabs.get_mut(self.active) {
+            if let Some(tab) = self.tabs.get_mut(active_before) {
                 if tab.find.total > 0 {
                     tab.find.current = (tab.find.current + tab.find.total - 1) % tab.find.total;
                     tab.find.scroll_to_current = true;
@@ -269,15 +271,16 @@ impl MdowserApp {
             self.active_tab_mut().stop();
         }
         if want_select_all {
-            if let Some(tab) = self.tabs.get_mut(self.active) {
+            if let Some(tab) = self.tabs.get_mut(active_before) {
                 crate::viewer::select_all(ctx, tab);
             }
         }
         // Whole-page copy while the "Select all" highlight is active: the
         // labels hold no native selection then, so egui alone would copy
-        // nothing. A real drag selection is left to egui.
+        // nothing. A real drag selection is left to egui. The document comes
+        // from the tab the shortcut was read for, as with find and save.
         if no_text_focus
-            && self.tabs.get(self.active).is_some_and(|t| t.selected_all)
+            && self.tabs.get(active_before).is_some_and(|t| t.selected_all)
             && !crate::viewer::has_label_selection(ctx)
         {
             // Cmd/Ctrl+C arrives as `Event::Copy` (egui-winit maps it there).
@@ -290,7 +293,7 @@ impl MdowserApp {
                 }
             });
             if copy_event {
-                let full = self.tabs.get(self.active).and_then(|t| match &t.state {
+                let full = self.tabs.get(active_before).and_then(|t| match &t.state {
                     TabState::Loaded { fetched } => Some(fetched.plain_text.clone()),
                     TabState::Licenses => {
                         crate::licenses::document().map(|doc| doc.plain_text.clone())
@@ -299,7 +302,7 @@ impl MdowserApp {
                 });
                 if let Some(full) = full {
                     ctx.copy_text(full);
-                    if let Some(tab) = self.tabs.get_mut(self.active) {
+                    if let Some(tab) = self.tabs.get_mut(active_before) {
                         tab.set_toast("Text copied");
                     }
                 }

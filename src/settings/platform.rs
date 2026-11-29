@@ -81,7 +81,7 @@ pub(crate) fn cleanup_legacy_files(dir: &Path) {
 /// merely leaves one more crash-orphaned temp behind, which the next
 /// startup without that pid removes. Unparsable names are treated as
 /// orphans (the pre-existing behavior).
-fn temp_owner_is_alive(name: &str) -> bool {
+pub(crate) fn temp_owner_is_alive(name: &str) -> bool {
     let Some(pid) = name.rsplit('.').nth(1).and_then(|s| s.parse::<u32>().ok()) else {
         return false;
     };

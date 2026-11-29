@@ -137,7 +137,7 @@ fn filter_markup_is_removed_from_the_source() {
 /// star hack) before reading the property name.
 #[test]
 fn rejects_svg_css_filters() {
-    let cases: [&[u8]; 6] = [
+    let cases: [&[u8]; 8] = [
         br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
               <rect width="10" height="10" style="filter:url(#f)"/>
             </svg>"#,
@@ -159,6 +159,16 @@ fn rejects_svg_css_filters() {
             </svg>"#,
         br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
               <rect width="10" height="10" style="*filter:blur(5px)"/>
+            </svg>"#,
+        // A leading XML comment made `roxmltree::Node::text()` return None
+        // while usvg still parsed the rule; all text children must be read.
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+              <style><!-- c -->rect{filter:url(#f)}</style>
+              <rect width="10" height="10"/>
+            </svg>"#,
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+              <style>/* c */<![CDATA[rect{filter:url(#f)}]]></style>
+              <rect width="10" height="10"/>
             </svg>"#,
     ];
     for svg in cases {

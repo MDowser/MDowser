@@ -113,6 +113,11 @@ jobs:
           sudo apt-get install -y nasm
       - name: Full verification pipeline
         run: ./scripts/build-test.sh
+      # A broken .desktop/AppStream/man page or Flatpak manifest used to pass
+      # `verify` and only fail (or ship) from a packaging job. Validate the
+      # metadata before spending minutes on six cross builds.
+      - name: Packaging metadata
+        run: make validate
       # `make audit` is best-effort locally; a release is not. Install the
       # same tools at pinned versions (no Actions cache by design) and fail
       # the release on a new advisory, a yanked crate, a banned dependency or
@@ -189,7 +194,7 @@ jobs:
         with:
           name: dist-linux-x64
           path: dist/*
-          retention-days: 1
+          retention-days: 7
           compression-level: 0
           if-no-files-found: error
 
@@ -207,9 +212,22 @@ jobs:
           # The arm64 image ships rustup like the other hosted images, but the
           # fallback keeps a missing toolchain from failing with a cryptic
           # error: cargo --version then installs 1.99 from the toolchain file.
+          set -eu
           if ! command -v cargo >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-              | sh -s -- -y --profile minimal --default-toolchain none
+            case "$(uname -m)" in
+              aarch64|arm64) triple=aarch64-unknown-linux-gnu ;;
+              *) echo "ERROR: unsupported rustup host $(uname -m)" >&2; exit 1 ;;
+            esac
+            # Never pipe an unverified installer into a shell. rustup-init is
+            # downloaded over TLS AND checked against the SHA256 published
+            # next to it by Rust's dist server before anything is executed.
+            base="https://static.rust-lang.org/rustup/dist/$triple"
+            d="$(mktemp -d)"
+            curl --proto '=https' --tlsv1.2 -fsSL "$base/rustup-init" -o "$d/rustup-init"
+            curl --proto '=https' --tlsv1.2 -fsSL "$base/rustup-init.sha256" -o "$d/rustup-init.sha256"
+            (cd "$d" && sha256sum -c rustup-init.sha256)
+            chmod +x "$d/rustup-init"
+            "$d/rustup-init" -y --profile minimal --default-toolchain none
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
             export PATH="$HOME/.cargo/bin:$PATH"
           fi
@@ -227,7 +245,7 @@ jobs:
         with:
           name: dist-linux-arm64
           path: dist/*
-          retention-days: 1
+          retention-days: 7
           compression-level: 0
           if-no-files-found: error
 
@@ -286,7 +304,7 @@ jobs:
         with:
           name: dist-windows-arm64
           path: dist/*
-          retention-days: 1
+          retention-days: 7
           compression-level: 0
           if-no-files-found: error
 
@@ -312,7 +330,7 @@ jobs:
         with:
           name: dist-macos
           path: dist/*
-          retention-days: 1
+          retention-days: 7
           compression-level: 0
           if-no-files-found: error
 
@@ -338,8 +356,17 @@ jobs:
       - name: Rust 1.99 via rustup (dnf rust/cargo only satisfy BuildRequires)
         run: |
           dnf -y install cargo rust
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain 1.99
+          # Download rustup-init over TLS and verify the published SHA256
+          # before executing it: this container goes on to produce the RPM
+          # that is published, so an unverified installer is a supply-chain
+          # hole in the release path.
+          d="$(mktemp -d)"
+          base="https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu"
+          curl --proto '=https' --tlsv1.2 -fsSL "$base/rustup-init" -o "$d/rustup-init"
+          curl --proto '=https' --tlsv1.2 -fsSL "$base/rustup-init.sha256" -o "$d/rustup-init.sha256"
+          (cd "$d" && sha256sum -c rustup-init.sha256)
+          chmod +x "$d/rustup-init"
+          "$d/rustup-init" -y --profile minimal --default-toolchain 1.99
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Build RPM from source
         run: |
@@ -351,7 +378,7 @@ jobs:
         with:
           name: dist-rpm
           path: dist/*
-          retention-days: 1
+          retention-days: 7
           compression-level: 0
           if-no-files-found: error
 
@@ -382,6 +409,10 @@ jobs:
           mkdir -p /tmp/fcg/lib
           curl -fsSL "https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/41c20aa10819cdb2a4f3ca171758a96d1955c018/cargo/flatpak-cargo-generator.py" \
             -o /tmp/fcg/lib/flatpak-cargo-generator.py
+          # A pinned commit is not enough: verify the exact bytes too, since
+          # this script runs inside the job that packages the Flatpak.
+          printf '%s\n' '0a2db6be87d75910facef28ab46d4d6460802e8419ab850d0caa6a364d26b380  /tmp/fcg/lib/flatpak-cargo-generator.py' \
+            | sha256sum -c -
           {
             printf '#!/bin/sh\n'
             printf 'exec /tmp/fcg/bin/python3 /tmp/fcg/lib/flatpak-cargo-generator.py "$@"\n'
@@ -418,7 +449,7 @@ jobs:
         with:
           name: dist-flatpak
           path: dist/*
-          retention-days: 1
+          retention-days: 7
           compression-level: 0
           if-no-files-found: error
 

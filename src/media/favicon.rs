@@ -151,10 +151,30 @@ impl FaviconCache {
         }
     }
 
+    /// Records one bounded budget backoff for `key` and reports whether the
+    /// entry should back off (`true`) or fail permanently (`false`).
+    ///
+    /// Both kinds of resource exhaustion share ONE counter: a busy global
+    /// image slot and a refused VRAM reservation are the same transient
+    /// condition, and the cap in `config` bounds the total retry window for
+    /// either. Before this helper existed only the VRAM branch incremented
+    /// it, so a stalled decoder holding every slot retried every cooldown
+    /// forever and `has_pending()` never went quiet.
+    fn budget_backoff(&mut self, key: &str) -> bool {
+        let attempts = self.budget_attempts.get(key).copied().unwrap_or(0);
+        if attempts >= config::MAX_IMAGE_BUDGET_RETRIES {
+            self.budget_attempts.remove(key);
+            false
+        } else {
+            self.budget_attempts.insert(key.to_owned(), attempts + 1);
+            true
+        }
+    }
+
     /// Requests the favicon for `origin` unless already known/queued.
     /// Safe to call every frame: it is a no-op after the first attempt
-    /// (except for a budget backoff whose cooldown elapsed: VRAM was tight,
-    /// the decoded icon must not be lost for the whole session).
+    /// (except for a budget backoff whose cooldown elapsed: a resource was
+    /// tight, the decoded icon must not be lost for the whole session).
     pub fn request(&mut self, origin: &Url) {
         if origin.scheme() != "https" {
             return;
@@ -205,8 +225,16 @@ impl FaviconCache {
         // Wait-free slot: if all image jobs are busy, remember the origin
         // with a short backoff instead of recording a failure, so the next
         // frames answer without re-parsing the URL and `poll` retries the
-        // probe when the cooldown passes.
+        // probe when the cooldown passes. This backoff is BOUNDED just like
+        // the VRAM one: otherwise a decoder stuck inside a global slot (its
+        // deadline only sets the cancel flag) would keep every origin that
+        // ever hit it pending for the whole session.
         let Some(slot) = try_acquire_image_slot() else {
+            if !self.budget_backoff(key) {
+                self.entries.insert(key.to_owned(), Entry::Failed);
+                self.failed_count += 1;
+                return;
+            }
             let until = config::deadline_after(config::IMAGE_BUDGET_RETRY_SECS);
             self.entries
                 .insert(key.to_owned(), Entry::BudgetWait { until });
@@ -281,16 +309,13 @@ impl FaviconCache {
                             .product::<usize>()
                             .saturating_mul(4);
                         if !super::try_reserve_texture_bytes(bytes) {
-                            let attempts = self.budget_attempts.get(&key).copied().unwrap_or(0);
-                            if attempts < config::MAX_IMAGE_BUDGET_RETRIES {
-                                self.budget_attempts.insert(key.clone(), attempts + 1);
+                            if self.budget_backoff(&key) {
                                 let until = config::deadline_after(config::IMAGE_BUDGET_RETRY_SECS);
                                 self.entries.insert(key, Entry::BudgetWait { until });
                                 self.backoff_count += 1;
                                 self.next_backoff =
                                     Some(self.next_backoff.map_or(until, |cur| cur.min(until)));
                             } else {
-                                self.budget_attempts.remove(&key);
                                 self.entries.insert(key, Entry::Failed);
                                 self.failed_count += 1;
                             }
@@ -663,6 +688,28 @@ mod tests {
         cache.poll(&ctx);
         assert!(matches!(cache.entries.get(&key), Some(Entry::Failed)));
         assert!(!cache.has_pending(), "a failed origin is not pending");
+    }
+
+    /// Both resource-backoff paths (busy global slot and refused VRAM) share
+    /// ONE bounded counter. A slot shortage used to never increment it, so a
+    /// decoder stuck inside a global slot kept the origin pending forever.
+    /// This pins the helper both paths now use.
+    #[test]
+    fn budget_backoff_is_bounded_for_every_resource_kind() {
+        let mut cache = FaviconCache::default();
+        let key = "https://ex.com";
+        for expected in 1..=config::MAX_IMAGE_BUDGET_RETRIES {
+            assert!(cache.budget_backoff(key), "retry {expected} must back off");
+            assert_eq!(cache.budget_attempts.get(key).copied(), Some(expected));
+        }
+        assert!(
+            !cache.budget_backoff(key),
+            "past the cap the entry must fail"
+        );
+        assert!(
+            !cache.budget_attempts.contains_key(key),
+            "the counter is cleared on failure"
+        );
     }
 
     /// `texture_for_url` (the Home bookmark-tile path) answers from the

@@ -17,6 +17,10 @@
 #   4. `brew --prefix` + /opt/rustup/bin (brew layouts, prefix discovered
 #      at runtime, never hardcoded).
 #   5. ~/.rustup/toolchains/*/bin (direct glob, HOME-relative).
+#
+# Pinned tool versions for reproducible release builds. Bump deliberately,
+# together with docs/BUILDING.md and the changelog.
+CARGO_ZIGBUILD_VERSION=${CARGO_ZIGBUILD_VERSION:-0.24.1}
 
 # Adds toolchain dirs to PATH. Idempotent and quiet on failure (callers
 # decide with `command -v cargo` whether to proceed or skip with a reason).
@@ -73,13 +77,39 @@ ensure_toolchain_path() {
     # 5. Direct toolchain glob, HOME-relative (no guessing the triple);
     #    `HOME` guarded like the steps above.
     if ! command -v cargo >/dev/null 2>&1 && [ -n "${HOME:-}" ]; then
-        for _TC in "$HOME"/.rustup/toolchains/*/bin/cargo; do
-            if [ -x "$_TC" ]; then
-                export PATH="$(dirname "$_TC"):$PATH"
-                break
-            fi
-        done
-        unset _TC
+        # Prefer the channel pinned by rust-toolchain.toml. The bare glob
+        # picks whichever directory sorts first, which may be an older line
+        # than the crate's MSRV (e.g. `stable-*` = 1.98 for a 1.99 crate).
+        # Locate the manifest relative to the CALLING script, never the cwd.
+        _lib_root=""
+        if [ -n "${SCRIPT_DIR:-}" ] && [ -f "$SCRIPT_DIR/../rust-toolchain.toml" ]; then
+            _lib_root="$SCRIPT_DIR/.."
+        elif [ -f "$0" ] && [ -f "$(dirname "$0")/../rust-toolchain.toml" ]; then
+            _lib_root="$(dirname "$0")/.."
+        fi
+        _pin=""
+        if [ -n "$_lib_root" ]; then
+            _pin=$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$_lib_root/rust-toolchain.toml" 2>/dev/null) || _pin=""
+        fi
+        if [ -n "$_pin" ]; then
+            for _TC in "$HOME"/.rustup/toolchains/"$_pin"-*/bin/cargo; do
+                if [ -x "$_TC" ]; then
+                    export PATH="$(dirname "$_TC"):$PATH"
+                    break
+                fi
+            done
+        fi
+        # Only if the pinned line is not installed: any cargo is better than
+        # none (the build then reports its own MSRV error).
+        if ! command -v cargo >/dev/null 2>&1; then
+            for _TC in "$HOME"/.rustup/toolchains/*/bin/cargo; do
+                if [ -x "$_TC" ]; then
+                    export PATH="$(dirname "$_TC"):$PATH"
+                    break
+                fi
+            done
+        fi
+        unset _TC _pin _lib_root
     fi
     # cargo executes its sibling `rustc` on every build: lead PATH with
     # cargo's own directory, or `could not execute process rustc -vV`

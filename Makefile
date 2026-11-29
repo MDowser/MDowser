@@ -51,6 +51,12 @@ export PATH := $(HOME)/.cargo/bin:$(PATH)
 _WHICH_CARGO := $(shell command -v cargo 2>/dev/null)
 _WHICH_RUSTUP := $(shell command -v rustup 2>/dev/null)
 _RUSTUP_CARGO := $(if $(_WHICH_RUSTUP),$(shell $(_WHICH_RUSTUP) which cargo 2>/dev/null))
+# When rustup is not on PATH, the direct-toolchain fallback must honour
+# rust-toolchain.toml. The bare `stable-*` glob used to win and could select
+# an older line (1.98) than the crate's MSRV/1.99 line, producing cryptic
+# failures or a build made with a different compiler than every other target.
+_TOOLCHAIN_CHANNEL := $(shell sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' $(CURDIR)/rust-toolchain.toml 2>/dev/null)
+_PINNED_CARGO := $(firstword $(wildcard $(HOME)/.rustup/toolchains/$(_TOOLCHAIN_CHANNEL)-*/bin/cargo))
 _BREW := $(shell command -v brew 2>/dev/null)
 _BREW_PREFIX := $(if $(_BREW),$(shell $(_BREW) --prefix 2>/dev/null))
 _BREW_CARGO := $(if $(_BREW_PREFIX),$(_BREW_PREFIX)/opt/rustup/bin/cargo)
@@ -58,7 +64,7 @@ _BREW_CARGO := $(if $(_BREW_PREFIX),$(_BREW_PREFIX)/opt/rustup/bin/cargo)
 # never word-splits, so a home directory containing spaces survives). The
 # wildcard fallbacks have to be single words: a spaced HOME still unsupported
 # THERE is reported by `make doctor`, never by a confusing "No such file".
-CARGO = $(or $(_WHICH_CARGO),$(firstword $(wildcard $(_RUSTUP_CARGO) $(HOME)/.cargo/bin/cargo $(HOME)/.rustup/toolchains/stable-*/bin/cargo $(HOME)/.rustup/toolchains/*/bin/cargo $(_BREW_CARGO))))
+CARGO = $(or $(_WHICH_CARGO),$(firstword $(wildcard $(_RUSTUP_CARGO))),$(_PINNED_CARGO),$(firstword $(wildcard $(HOME)/.cargo/bin/cargo $(HOME)/.rustup/toolchains/stable-*/bin/cargo $(HOME)/.rustup/toolchains/*/bin/cargo $(_BREW_CARGO))))
 # `doctor` must stay runnable exactly when cargo cannot be found (it is the
 # diagnosis path the error below points at). `deps` is how a missing
 # toolchain gets installed, and `install`, `help`, `validate`, `clean`,
@@ -248,6 +254,7 @@ help:
 	@echo "  validate = best-effort packaging metadata checks (SKIPs when tools missing)"
 	@echo "  check-version = Cargo.toml vs metainfo/RPM changelog/CHANGELOG.md/SECURITY.md"
 	@echo "  check-dist = release gate: versions + SHA256SUMS + latest.txt + privacy (fails if dist/ is absent)"
+	@echo "               ./scripts/check-dist.sh --expect-all adds the full-target check before a manual upload"
 	@echo "  deps     = install build/packaging deps (SKIP_SETUP=1 dry run; DEPS=<group>)"
 	@echo "  audit = cargo audit + cargo deny (best-effort when installed)"
 	@echo "  icons = force-regenerate assets/icons from assets/icon.svg"

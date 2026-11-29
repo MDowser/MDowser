@@ -6,7 +6,7 @@
 
 # check-dist.sh: release gate for the packaged artifacts in dist/.
 #
-# Usage: ./scripts/check-dist.sh [--require] [--allow-mixed] [--final] [dist-dir]
+# Usage: ./scripts/check-dist.sh [--require] [--allow-mixed] [--final] [--expect-all] [dist-dir]
 #        (= `make check-dist`, which uses --require --final)
 #
 #   --require      fail (exit 2) when the inspector cannot run (no python3 or
@@ -21,6 +21,11 @@
 #                  covers every artifact, and latest.txt for a stable version
 #                  (or no latest.txt for a pre-release). Implies --require and
 #                  cannot be combined with --allow-mixed.
+#   --expect-all   require every advertised target of this version (macOS,
+#                  both Linux tarballs + .debs, Windows x86_64/arm64) instead
+#                  of accepting whatever subset happens to be in dist/.
+#                  Use this before publishing a manually assembled release.
+#                  Implies --require; RPM/Flatpak are optional platform extras.
 #
 # Two independent gates live here:
 #
@@ -62,17 +67,20 @@ set -u
 REQUIRE=0
 ALLOW_MIXED=0
 FINAL=0
+EXPECT_ALL=0
 DIST_ARG=""
 
 usage() {
     cat <<'EOF'
-Usage: ./scripts/check-dist.sh [--require] [--allow-mixed] [--final] [dist-dir]
+Usage: ./scripts/check-dist.sh [--require] [--allow-mixed] [--final] [--expect-all] [dist-dir]
 
   --require      fail when the gate cannot run (no python3, no dist/)
   --allow-mixed  allow other versions in an additive dist/ (skip version and
                  update-marker comparisons; privacy/checksum checks still run)
   --final        require complete SHA256SUMS.txt/latest.txt metadata
                  (implies --require; cannot be combined with --allow-mixed)
+  --expect-all   require every advertised target of this version before a
+                 manual upload (implies --require)
 EOF
 }
 
@@ -81,6 +89,7 @@ for arg in "$@"; do
         --require) REQUIRE=1 ;;
         --allow-mixed) ALLOW_MIXED=1 ;;
         --final) FINAL=1 ;;
+        --expect-all) EXPECT_ALL=1 ;;
         -h|--help)
             usage
             exit 0
@@ -99,9 +108,9 @@ for arg in "$@"; do
     esac
 done
 
-if [ "$FINAL" -eq 1 ]; then
+if [ "$FINAL" -eq 1 ] || [ "$EXPECT_ALL" -eq 1 ]; then
     if [ "$ALLOW_MIXED" -eq 1 ]; then
-        echo "ERROR: --final and --allow-mixed are mutually exclusive" >&2
+        echo "ERROR: --final/--expect-all and --allow-mixed are mutually exclusive" >&2
         exit 2
     fi
     # A finished release must also fail when the gate itself cannot run.
@@ -160,7 +169,7 @@ case "$VER" in
 esac
 
 exec python3 - "$DIST" "$REQUIRE" "$ALLOW_MIXED" "$FINAL" \
-    "$VER" "$DEB_VER" "$RPM_VER" "$PRE_RELEASE" <<'PY'
+    "$VER" "$DEB_VER" "$RPM_VER" "$PRE_RELEASE" "$EXPECT_ALL" <<'PY'
 import hashlib
 import io
 import os
@@ -179,6 +188,7 @@ ver = sys.argv[5]
 deb_ver = sys.argv[6]
 rpm_ver = sys.argv[7]
 pre_release = sys.argv[8] == "1"
+expect_all = sys.argv[9] == "1"
 
 problems = []
 scanned = 0
@@ -490,6 +500,32 @@ def check_latest():
         )
 
 
+def check_complete_set(artifacts):
+    """`--expect-all`: refuse to bless a partial manual release set.
+
+    The CI publish job has its own `require_artifact` list; this is the same
+    guarantee for the documented manual `gh release upload dist/*` path, where
+    a gate that only validates the files PRESENT used to say OK with a single
+    macOS zip. RPM/Flatpak stay optional: they are platform-extra jobs.
+    """
+    if not expect_all:
+        return
+    expected = [
+        f"MDowser-{ver}-macos-universal.app.zip",
+        f"mdowser-{ver}-linux-x86_64.tar.gz",
+        f"mdowser-{ver}-linux-aarch64.tar.gz",
+        f"mdowser_{deb_ver}_amd64.deb",
+        f"mdowser_{deb_ver}_arm64.deb",
+        f"mdowser-{ver}-windows-x86_64.zip",
+        f"mdowser-{ver}-windows-aarch64.zip",
+    ]
+    missing = [name for name in expected if name not in artifacts]
+    if missing:
+        problems.append(
+            "--expect-all: missing advertised target(s): " + ", ".join(missing)
+        )
+
+
 # --- walk dist/ -------------------------------------------------------------
 artifacts = set()
 checked = 0
@@ -529,6 +565,7 @@ for entry in sorted(os.listdir(dist)):
 
 check_checksums(artifacts)
 check_latest()
+check_complete_set(artifacts)
 
 if problems:
     print(f"FAIL: {len(problems)} release-gate issue(s) in {dist}:")

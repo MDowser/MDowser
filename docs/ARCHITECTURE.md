@@ -445,8 +445,10 @@ Key contracts per area (the module map above names the main module areas):
   content-sized height (borderless custom header, tab bar, grouped section
   cards, list rows, a toggle switch, and a read-only keyboard shortcut
   reference in English). General: theme, startup
-  zoom, restore-tabs and the compact version/licenses footer ("View third-party
-  licenses"); Data: the retention dropdown, "Delete history" (two-click
+  zoom, restore-tabs, the Updates card (automatic weekly check, status, "Check
+  now") and the compact version/licenses footer ("View third-party
+  licenses"); Data: the retention dropdown, the cache card (per-class usage
+  and "Clear …" actions), "Delete history" (two-click
   confirmation) and "Delete all data and close" (two-click: wipes the data
   directory and `process::exit`s without further saves). Every dropdown row
   keeps its geometry on hover; a delete-confirmation note takes space only while

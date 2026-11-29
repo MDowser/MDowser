@@ -220,7 +220,11 @@ pub(super) fn sanitize_svg_structure(bytes: &[u8]) -> Result<Cow<'_, [u8]>, Stri
         // element regardless of `type` (usvg may honor the text even when
         // `type` is not `text/css`; gating on the attribute would let
         // `type="text/scss"` smuggle a `filter:` declaration past us).
-        if tag.name() == "style" && node.text().is_some_and(css_has_filter_declaration) {
+        // `Node::text()` only inspects the FIRST child and requires it to be
+        // text, so a leading XML comment (or a CDATA section after one) hid
+        // the declaration from the scan while usvg still parsed it. Read all
+        // text children instead, fail closed on every spelling.
+        if tag.name() == "style" && css_has_filter_declaration(&style_text(node)) {
             return Err("svg: CSS filter declarations are not allowed".to_string());
         }
         if node
@@ -308,6 +312,22 @@ fn strip_svg_ranges(text: &str, mut cut: Vec<std::ops::Range<usize>>) -> String 
         pos = range.end;
     }
     out.push_str(&text[pos..]);
+    out
+}
+
+/// Concatenates every text child of a `<style>` element (CDATA is already
+/// normalized to text by `roxmltree`; comments are skipped). See the
+/// structural sanitizer's CSS check for why the first child alone is not
+/// enough.
+fn style_text(node: roxmltree::Node<'_, '_>) -> String {
+    let mut out = String::new();
+    for child in node.children() {
+        if child.is_text() {
+            if let Some(text) = child.text() {
+                out.push_str(text);
+            }
+        }
+    }
     out
 }
 

@@ -43,7 +43,8 @@ surface pill and accent bar in the left gutter.
   stays with a small progress dot.
 - New tabs cap at `config::MAX_TABS` (128); one past the cap (`+ New tab`, a
   bookmark, `Ctrl/Cmd+T`, a file drop) is refused with a "Tab limit reached"
-  toast.
+  toast. A multi-file drop opens the paths that still fit and reports the
+  toast once the remaining slots run out (see [Drag and drop](#drag-and-drop)).
 - Rows reorder: a drag reorders the rail live (list follows pointer, dragged
   row carries a primary ring, overlay stays open), `Alt+Up`/`Alt+Down` moves a
   focused row one slot. The active tab follows its page; the new order is what

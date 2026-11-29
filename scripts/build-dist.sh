@@ -835,8 +835,9 @@ do_linux() {
     # the whole Linux group.
     if ! cargo-zigbuild --version >/dev/null 2>&1; then
         if [ "$SKIP_SETUP" = "1" ]; then warn "linux (no cargo-zigbuild)"; return 0; fi
-        log "cargo install cargo-zigbuild"
-        cargo install cargo-zigbuild || { warn "linux (cargo-zigbuild install failed)"; return 0; }
+        log "cargo install cargo-zigbuild $CARGO_ZIGBUILD_VERSION --locked"
+        cargo install cargo-zigbuild --version "$CARGO_ZIGBUILD_VERSION" --locked \
+            || { warn "linux (cargo-zigbuild install failed)"; return 0; }
     fi
     for triple in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
         arch="${triple%%-*}"

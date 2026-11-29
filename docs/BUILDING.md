@@ -57,7 +57,14 @@ their tools there, best-effort:
   `scripts/build-flatpak.sh` derives the refs from. The 26.08 extension still
   ships Rust 1.98.0, so the manifest passes `--ignore-rust-version` to cargo
   (the tree compiles on 1.98.0 and every dependency supports it); remove the
-  flag when the extension ships Rust 1.99.
+  flag when the extension ships Rust 1.99. **This is a documented exception:**
+  it is the one published artifact not built with the project's required 1.99
+  line; every other target refuses an older toolchain, and 1.98 is not the
+  verified configuration.
+- Cross-linking Linux uses `zig` plus `cargo-zigbuild`, pinned to
+  `CARGO_ZIGBUILD_VERSION` in `scripts/lib.sh` (currently 0.24.1) and installed
+  with `cargo install --version … --locked` so the linker's dependency graph
+  cannot float between builders.
 
 ## Installing dependencies
 
@@ -153,7 +160,10 @@ once (CJK synchronously at startup, color emoji on the background
 the face mid-frame; a machine that never shows the window still pays the
 one-time decompression on that thread. A hash stamp caches the
 result: only the first build per profile and target triple pays the ~90 s
-encoder pass; `OUT_DIR` is keyed by both. Build scripts run optimized
+encoder pass. `OUT_DIR` is keyed by both, and the stamp also records the
+source bytes AND the hash of this generator: changing the Brotli quality,
+window, input list or encoder logic invalidates the cache instead of trusting
+a warm `.br` blob produced by an older generator. Build scripts run optimized
 (`[profile.*.build-override] opt-level = 3` in `Cargo.toml`, versus
 `opt-level = 0` by default, at which the encoder would take minutes). Those
 tables set `strip = "none"`: since Rust 1.77, build scripts are built without
@@ -179,6 +189,7 @@ bootstrap; pass `SKIP_SETUP=1` to keep auto-install off):
 ./scripts/check-dist.sh --require --final  # release gate over dist/ (= make check-dist)
 ./scripts/check-dist.sh --require        # strict version/privacy check before metadata exists
 ./scripts/check-dist.sh --allow-mixed    # additive dist/ holding several versions
+./scripts/check-dist.sh --expect-all     # require EVERY advertised target before a manual upload
 ./scripts/validate.sh              # packaging metadata checks (= make validate)
 ./scripts/install.sh               # binary + Linux desktop tree under PREFIX (= make install)
 ./scripts/deps.sh                  # build/packaging deps (= make deps)
@@ -457,7 +468,9 @@ For reliable GUI artifacts, build natively on each target OS.
 Release per tag (`v<version>`, which must match `Cargo.toml`). Each job runs
 on a fresh GitHub-hosted VM with NO Actions cache: releases compile from
 scratch, and only packaged files travel between jobs (Actions artifacts,
-1-day retention). The scripts build, so privacy matches `make dist`: the
+7-day retention, so a failed publish can be retried without recompiling all
+six targets). `verify` runs `build-test.sh` and `make validate` before those
+jobs start. The scripts build, so privacy matches `make dist`: the
 publishing job re-runs `scripts/check-dist.sh` over the merged build set,
 writes the single `SHA256SUMS.txt` (the marker is metadata and is not listed
 there), refreshes `latest.txt` (bare `X.Y.Z`, no `v`) for the

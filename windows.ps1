@@ -495,11 +495,27 @@ if (-not $SkipBuild) {
     } elseif ($env:RUSTFLAGS) {
         $remapFlags += ($env:RUSTFLAGS -split '\s+')
     }
+    # CARGO_HOME may point outside USERPROFILE: without its own remap the
+    # registry path baked into the .exe still leaks the builder's layout.
+    # Most specific prefixes first (rustc matches in order).
+    if ($env:CARGO_HOME) {
+        foreach ($prefix in @($env:CARGO_HOME, ($env:CARGO_HOME -replace '\\', '/'))) {
+            if ($env:USERPROFILE -and $prefix -eq $env:USERPROFILE) { continue }
+            $remapFlags += "--remap-path-prefix=$prefix=/cargo"
+        }
+    }
     if ($env:USERPROFILE) {
         foreach ($prefix in @($env:USERPROFILE, ($env:USERPROFILE -replace '\\', '/'))) {
             # rustc matches remap prefixes in order: the specific Cargo
             # prefix must come first or $HOME absorbs it into /build/.cargo.
             $remapFlags += "--remap-path-prefix=$prefix/.cargo=/cargo"
+            $remapFlags += "--remap-path-prefix=$prefix=/build"
+        }
+    }
+    # Git Bash/CI may set HOME to a path other than USERPROFILE.
+    if ($env:HOME) {
+        foreach ($prefix in @($env:HOME, ($env:HOME -replace '\\', '/'))) {
+            if ($env:USERPROFILE -and $prefix -eq $env:USERPROFILE) { continue }
             $remapFlags += "--remap-path-prefix=$prefix=/build"
         }
     }

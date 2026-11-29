@@ -345,27 +345,41 @@ impl MdowserApp {
     /// dialog. `Loaded` and `Licenses` are the two pages that render a
     /// document; everywhere else there is nothing to save and a toast says so.
     fn save_page(&mut self) {
+        self.save_page_indexed(self.active);
+    }
+
+    /// [`Self::save_page`] for a tab captured BEFORE other shortcuts mutate
+    /// the tab list in the same frame (Ctrl+T/Ctrl+H may activate a new tab
+    /// after Cmd+S was read). The document and the toast both belong to that
+    /// original tab.
+    fn save_page_indexed(&mut self, idx: usize) {
         #[cfg(test)]
         let directory = self.save_dir.clone();
         #[cfg(not(test))]
         let directory: Option<std::path::PathBuf> = None;
-        self.save_page_to(directory.as_deref());
+        self.save_page_to_at(idx, directory.as_deref());
     }
 
     /// [`Self::save_page`] with an explicit destination directory (tests
     /// exercise the real write off the real downloads folder). The document
     /// is read from the page on screen NOW, and the outcome is reported with
     /// the shared toast.
+    #[cfg(test)]
     fn save_page_to(&mut self, directory: Option<&std::path::Path>) {
+        let idx = self.active;
+        self.save_page_to_at(idx, directory);
+    }
+
+    fn save_page_to_at(&mut self, idx: usize, directory: Option<&std::path::Path>) {
         self.heal_active();
-        let idx = self.active.min(self.tabs.len().saturating_sub(1));
+        let idx = idx.min(self.tabs.len().saturating_sub(1));
         let document = match &self.tabs[idx].state {
             TabState::Loaded { fetched } => Some(fetched),
             TabState::Licenses => crate::licenses::document(),
             _ => None,
         };
         let Some(document) = document else {
-            self.active_tab_mut().set_toast("Nothing to save");
+            self.tabs[idx].set_toast("Nothing to save");
             return;
         };
         let payload = save::Payload::new(
@@ -380,9 +394,9 @@ impl MdowserApp {
                 } else {
                     format!("Saved {name}")
                 };
-                self.active_tab_mut().set_toast(&message);
+                self.tabs[idx].set_toast(&message);
             }
-            Err(error) => self.active_tab_mut().set_toast(&error),
+            Err(error) => self.tabs[idx].set_toast(&error),
         }
     }
 

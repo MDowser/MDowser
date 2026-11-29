@@ -177,10 +177,13 @@ fn write_stamp(stamp: &Path, content_hash: u64, source_hash: u64, stats: &[Input
 /// by a full disk or a killed build could leave a truncated blob that every
 /// later warm build trusted. Renaming a complete temp file makes each output
 /// either the old blob or the new one, never a partial write.
+///
+/// The temp name carries this build's PID (as in `gen_icons`): two cargo
+/// invocations can share `OUT_DIR`, and a fixed `<dest>.tmp` let one rename
+/// the other's partially written file into place.
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = std::path::PathBuf::from(tmp);
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("font");
+    let tmp = path.with_file_name(format!(".{name}.tmp.{}", std::process::id()));
     fs::write(&tmp, bytes)?;
     if let Err(e) = fs::rename(&tmp, path) {
         let _ = fs::remove_file(&tmp);

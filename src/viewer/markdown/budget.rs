@@ -20,6 +20,12 @@ use super::*;
 /// Used past the block budget so a crafted document cannot queue hundreds
 /// of thousands of widgets per frame.
 pub(super) fn skip_block(events: &[Event<'static>], i: &mut usize) {
+    // Callers currently always enter with `i < len()`, but indexing before
+    // checking is a trap for any future refactor (and a panic in the UI with
+    // overflow checks on). Costless on the common path.
+    if *i >= events.len() {
+        return;
+    }
     if !matches!(events[*i], Event::Start(_)) {
         *i += 1;
         return;

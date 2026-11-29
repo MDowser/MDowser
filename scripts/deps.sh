@@ -202,8 +202,36 @@ ensure_rust() {
     fi
     if [ "$ALLOW_RUSTUP" = "1" ] && have curl; then
         printf '  get   rustup + Rust %s (official installer, ALLOW_RUSTUP=1)\n' "$_req"
-        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain "$_req" >/dev/null 2>&1
+        # Never execute remote code straight from `curl | sh`. Download the
+        # official rustup-init and check it against the SHA256 published next
+        # to it before running anything.
+        _arch="$(uname -m)"
+        case "$OS:$_arch" in
+            Darwin:arm64|Darwin:aarch64) _triple=aarch64-apple-darwin ;;
+            Darwin:x86_64) _triple=x86_64-apple-darwin ;;
+            Linux:x86_64) _triple=x86_64-unknown-linux-gnu ;;
+            Linux:aarch64|Linux:arm64) _triple=aarch64-unknown-linux-gnu ;;
+            *) _triple="" ;;
+        esac
+        _d=""
+        if [ -n "$_triple" ]; then
+            _d="$(mktemp -d 2>/dev/null)" || _d=""
+        fi
+        if [ -n "$_d" ]; then
+            _base="https://static.rust-lang.org/rustup/dist/$_triple"
+            if curl --proto '=https' --tlsv1.2 -fsSL "$_base/rustup-init" -o "$_d/rustup-init" \
+                && curl --proto '=https' --tlsv1.2 -fsSL "$_base/rustup-init.sha256" -o "$_d/rustup-init.sha256" \
+                && { (cd "$_d" && sha256sum -c rustup-init.sha256 >/dev/null 2>&1) \
+                  || (cd "$_d" && shasum -a 256 -c rustup-init.sha256 >/dev/null 2>&1); }; then
+                chmod +x "$_d/rustup-init"
+                "$_d/rustup-init" -y --profile minimal --default-toolchain "$_req" >/dev/null 2>&1 || true
+            else
+                skip "cargo" "rustup-init download/checksum failed; refusing to run unverified code"
+            fi
+            rm -rf "$_d"
+        else
+            skip "cargo" "no verified rustup-init for $OS/$_arch (or mktemp failed)"
+        fi
         ensure_toolchain_path
         if have cargo && rust_version_at_least "$_req"; then
             ok "cargo (Rust $(rustc --version 2>/dev/null | awk '{print $2}') >= $_req)"
@@ -212,7 +240,7 @@ ensure_rust() {
         fi
         return 0
     fi
-    skip "cargo" "install Rust >= $_req: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh  (or ALLOW_RUSTUP=1 ./scripts/deps.sh)"
+    skip "cargo" "install Rust >= $_req from https://rustup.rs (verify the installer checksum) or run ALLOW_RUSTUP=1 ./scripts/deps.sh"
 }
 
 ensure_cargo_zigbuild() {
@@ -228,11 +256,15 @@ ensure_cargo_zigbuild() {
         skip "cargo-zigbuild" "install the Rust toolchain first (make deps toolchain)"
         return 0
     fi
-    printf '  get   cargo-zigbuild (cargo install)\n'
-    if cargo install cargo-zigbuild >/dev/null 2>&1 && have cargo-zigbuild; then
-        ok "cargo-zigbuild"
+    printf '  get   cargo-zigbuild %s (cargo install --locked)\n' "$CARGO_ZIGBUILD_VERSION"
+    # Pinned + --locked: an unpinned install resolved transitive dependencies
+    # at install time, so the linker that produced a release binary could
+    # differ between builders (supply-chain and reproducibility risk).
+    if cargo install cargo-zigbuild --version "$CARGO_ZIGBUILD_VERSION" --locked >/dev/null 2>&1 \
+        && have cargo-zigbuild; then
+        ok "cargo-zigbuild $CARGO_ZIGBUILD_VERSION"
     else
-        skip "cargo-zigbuild" "cargo install cargo-zigbuild failed"
+        skip "cargo-zigbuild" "cargo install cargo-zigbuild $CARGO_ZIGBUILD_VERSION --locked failed"
     fi
 }
 

@@ -482,10 +482,15 @@ impl ImageCache {
                     let attempts = self.retries.get(&url).copied().unwrap_or(0);
                     if attempts < config::MAX_IMAGE_RETRIES && is_transient(&reason) {
                         self.retries.insert(url.clone(), attempts + 1);
+                        // Keep the ORIGINAL registration instant: a network
+                        // retry must not re-arm the wall-clock deadline (the
+                        // budget retry above already preserves it). Otherwise
+                        // one image could live ~2x `IMAGE_JOB_TIMEOUT_SECS`
+                        // and pin a decode slot for the whole page's life.
                         self.entries.insert(
                             url.clone(),
                             Entry::Queued {
-                                since: std::time::Instant::now(),
+                                since,
                                 not_before: None,
                             },
                         );
