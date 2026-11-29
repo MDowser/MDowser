@@ -191,6 +191,11 @@ impl MdowserApp {
                 }
             }
         });
+        // Captured before ANY tab mutation: a same-frame Ctrl+W must close the
+        // tab that was active when the keys were read, not one just opened by
+        // Ctrl+H/Ctrl+Y (which inserts and activates a History tab) or
+        // selected by Ctrl+1..9 / created by Ctrl+T below.
+        let active_before = self.active;
         if want_history {
             self.open_history();
         }
@@ -209,11 +214,6 @@ impl MdowserApp {
             // the shortcut was read.
             self.save_page();
         }
-        // Captured before ANY tab mutation: a same-frame Ctrl+W must close the
-        // tab that was active when the keys were read, not one just opened by
-        // Ctrl+H/Ctrl+Y (which inserts and activates a History tab) or
-        // selected by Ctrl+1..9 / created by Ctrl+T below.
-        let active_before = self.active;
         // Zoom keys change the factor only: `App::ui` applies it to the
         // context before drawing, so the frame responds immediately.
         if want_zoom_in {

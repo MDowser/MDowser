@@ -1183,22 +1183,65 @@ fn press_shortcut(
     modifiers: eframe::egui::Modifiers,
     key: eframe::egui::Key,
 ) {
-    let input = eframe::egui::RawInput {
-        screen_rect: Some(eframe::egui::Rect::from_min_size(
-            eframe::egui::Pos2::ZERO,
-            eframe::egui::vec2(900.0, 700.0),
-        )),
-        events: vec![eframe::egui::Event::Key {
+    press_shortcuts(ctx, app, &[(modifiers, key)]);
+}
+
+/// Runs one frame with several chords, in order, so interactions between
+/// shortcuts that land on the same frame stay testable.
+fn press_shortcuts(
+    ctx: &eframe::egui::Context,
+    app: &mut super::MdowserApp,
+    chords: &[(eframe::egui::Modifiers, eframe::egui::Key)],
+) {
+    let events = chords
+        .iter()
+        .map(|&(modifiers, key)| eframe::egui::Event::Key {
             key,
             physical_key: None,
             pressed: true,
             repeat: false,
             modifiers,
-        }],
+        })
+        .collect();
+    let input = eframe::egui::RawInput {
+        screen_rect: Some(eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::vec2(900.0, 700.0),
+        )),
+        events,
         ..Default::default()
     };
     let mut out = ctx.run_ui(input, |_root| app.handle_shortcuts(ctx));
     out.textures_delta.clear();
+}
+
+/// Ctrl/Cmd+W closes the tab that was active when the keys were read, even
+/// when Ctrl/Cmd+H/Ctrl+Y opened a History tab in the same frame.
+#[test]
+fn close_shortcut_closes_the_tab_active_when_the_keys_were_read() {
+    let ctx = eframe::egui::Context::default();
+    crate::ui::theme::apply(&ctx);
+    let mut app = app_with(vec![Tab::new(1)], 0);
+    let history_key = if cfg!(target_os = "macos") {
+        eframe::egui::Key::Y
+    } else {
+        eframe::egui::Key::H
+    };
+
+    press_shortcuts(
+        &ctx,
+        &mut app,
+        &[
+            (eframe::egui::Modifiers::COMMAND, history_key),
+            (eframe::egui::Modifiers::COMMAND, eframe::egui::Key::W),
+        ],
+    );
+
+    assert_eq!(app.tabs.len(), 1, "History opened and the old tab closed");
+    assert!(
+        matches!(app.tabs[0].state, TabState::History),
+        "the newly opened History tab must survive, not be the one closed"
+    );
 }
 
 /// Browser Back/Forward: Alt+Left/Right traverse the page history, while a

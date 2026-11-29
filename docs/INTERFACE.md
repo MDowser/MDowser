@@ -463,6 +463,11 @@ out bare `Esc` rows and keyboard reorders.
 | `Ctrl/Cmd+D` | Bookmark the current page (toggle) |
 | `Ctrl/Cmd+,` | Preferences window |
 
+Shortcuts read in the same frame are applied in the table's order, but a close
+always targets the tab that was active when the keys were read: `Ctrl/Cmd+W`
+after `Ctrl+H`/`Cmd+Y` (which opens and activates History) still closes the
+previously active tab, never the just-opened one.
+
 ## Find in page
 
 `Ctrl/Cmd+F` (or the right-click "Find in page" row) opens a floating bar over a
@@ -572,4 +577,5 @@ disk and published with a no-replace link, so an interrupted or failed save
 never leaves a truncated document and a completed save survives a power loss.
 Filesystems without hard links use an exclusive in-place create instead (also
 no replacement). Either way a file that appeared after the name check is never
-replaced. No native save dialog is involved.
+replaced: the save re-picks the next free copy name. No native save dialog is
+involved.

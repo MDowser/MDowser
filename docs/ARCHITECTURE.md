@@ -1201,12 +1201,14 @@ is [`INTERFACE.md#keyboard-shortcuts`](INTERFACE.md#keyboard-shortcuts).
 - The CURRENT match's painted rect is recorded on the frame's cursor (the union
   of its row bands, `range_row_rects`) and its `scroll_to_rect` request is
   RETRIED until that rect shows up in the sheet's clip rect: egui's `ScrollArea`
-  DROPS a scroll target on any frame that also sees scroll input. A match inside
-  a code card or
-  table cell sits under a NESTED horizontal `ScrollArea`, which consumes the
-  frame's target and applies only its own axis: the retry re-issues the request
-  from the outer sheet, whose `ScrollArea` ends after the walk, so the document
-  scrolls there too. New wheel/drag input cancels the retry.
+  DROPS a scroll target on any frame that also sees scroll input. Every path
+  that can paint the current match records that rect, including a heading link
+  or a whole-heading fallback, so the visibility check can finish. A match
+  inside a code card or table cell sits under a NESTED horizontal `ScrollArea`,
+  which consumes the frame's target and applies only its own axis: the retry
+  re-issues the request from the outer sheet, whose `ScrollArea` ends after the
+  walk, so the document scrolls there too. New wheel/drag input cancels the
+  retry.
 - The bar's own focus request is deferred past the first frame too: an `Area`'s
   first frame is an invisible sizing pass with a DISABLED `Ui`, where a
   `TextEdit` cannot take (and would surrender) focus. `Esc` closes the bar only

@@ -320,8 +320,16 @@ pub(super) fn render_heading_frag(
             rt = rt.background_color(bg);
         }
         let resp = ui.link(rt);
-        if find_hl == Some(true) && find_scroll {
-            scroll_to(ui, resp.rect);
+        if find_hl == Some(true) {
+            // Record the match rect for the document walk's visibility check,
+            // like every other find path: without it the retry below never
+            // sees an on-screen match and keeps re-issuing the scroll.
+            if let Some(fr) = ctx.find.as_mut() {
+                fr.current_rect = Some(resp.rect);
+            }
+            if find_scroll {
+                scroll_to(ui, resp.rect);
+            }
         }
         // In-document anchors are jump targets, not pages: never a hitbox
         // for the menu or the hover destination chip.
@@ -344,8 +352,15 @@ pub(super) fn render_heading_frag(
     let rt = heading_rt(f, text, size, color);
     if let Some(current) = find_hl {
         let resp = body_text(ui, theme::find_text(ui, rt, current));
-        if current && find_scroll {
-            scroll_to(ui, resp.rect);
+        if current {
+            // Same visibility contract as the link path above: the document
+            // walk must be able to confirm this match is on screen.
+            if let Some(fr) = ctx.find.as_mut() {
+                fr.current_rect = Some(resp.rect);
+            }
+            if find_scroll {
+                scroll_to(ui, resp.rect);
+            }
         }
     } else {
         body_text(

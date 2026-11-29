@@ -33,7 +33,8 @@
 //!   unique sibling temp file (`create_new`, never following a planted
 //!   link) that is synced to disk and published through a hard link, so a
 //!   failure mid-write never leaves a truncated document and a file that
-//!   appears after the name check is never overwritten. The directory entry
+//!   appears after the name check is never overwritten: the save re-picks the
+//!   next free copy name instead of replacing it. The directory entry
 //!   is synced too, so a confirmed save survives a power loss. Filesystems
 //!   without hard links fall back to an exclusive in-place create (also no
 //!   replacement). A plain synchronous write on the UI thread is acceptable
@@ -48,6 +49,11 @@ const DOWNLOADS_DIR: &str = "Downloads";
 const MARKDOWN_EXTENSION: &str = "md";
 /// Browser-style copy names tried before giving up (`notes (1).md` …).
 const MAX_NAME_COPIES: u32 = 10_000;
+/// How many times a save re-picks a free copy name when a concurrent writer
+/// occupies its choice between the check and the no-replace publish. Bounded
+/// so a pathological race cannot loop forever; eight lost races are already
+/// far beyond any real save pattern.
+const MAX_PUBLISH_ATTEMPTS: usize = 8;
 
 /// One document captured for saving: the file-name stem plus the Markdown
 /// source as fetched. The source is BORROWED: a direct save writes it before
@@ -97,6 +103,9 @@ impl Saved {
 struct WriteError {
     message: String,
     permission_denied: bool,
+    /// The destination appeared between the name check and the no-replace
+    /// publish; the save can pick the next free copy name instead of failing.
+    already_exists: bool,
 }
 
 impl WriteError {
@@ -104,6 +113,7 @@ impl WriteError {
         Self {
             message: format!("Could not save: {error}"),
             permission_denied: error.kind() == std::io::ErrorKind::PermissionDenied,
+            already_exists: error.kind() == std::io::ErrorKind::AlreadyExists,
         }
     }
 
@@ -111,6 +121,16 @@ impl WriteError {
         Self {
             message,
             permission_denied: false,
+            already_exists: false,
+        }
+    }
+
+    /// The no-replace publish lost the name to a concurrent writer.
+    fn exists(path: &Path) -> Self {
+        Self {
+            message: format!("Could not save: {} already exists", path.display()),
+            permission_denied: false,
+            already_exists: true,
         }
     }
 }
@@ -168,9 +188,24 @@ fn write_with(
 /// [`write()`] into an explicit directory (tests exercise the browser-style
 /// copy naming, the atomic write and the permission fallback without
 /// touching the real downloads folder).
+///
+/// A concurrent save can occupy the chosen name between
+/// [`unique_destination`]'s check and the no-replace publish: the save then
+/// re-picks the next free copy name instead of failing, up to
+/// [`MAX_PUBLISH_ATTEMPTS`].
 fn write_in(directory: &Path, payload: &Payload<'_>) -> Result<PathBuf, WriteError> {
-    let path = unique_destination(directory, &payload.stem)?;
-    write_file(&path, payload.source, false).map(|()| path)
+    for _ in 0..MAX_PUBLISH_ATTEMPTS {
+        let path = unique_destination(directory, &payload.stem)?;
+        match write_file(&path, payload.source, false) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.already_exists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(WriteError::plain(format!(
+        "Could not save: {} kept being replaced by another save",
+        payload.stem
+    )))
 }
 
 /// First free destination for `stem` in `directory`: the page's own name when
@@ -296,10 +331,7 @@ fn publish_new(path: &Path, temp: &Path, bytes: &str) -> Result<(), WriteError> 
         }
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             let _ = std::fs::remove_file(temp);
-            Err(WriteError::plain(format!(
-                "Could not save: {} already exists",
-                path.display()
-            )))
+            Err(WriteError::exists(path))
         }
         Err(_) => {
             let _ = std::fs::remove_file(temp);
@@ -807,6 +839,10 @@ mod tests {
         let target = dir.join("notes.md");
         std::fs::write(&target, "already here\n").expect("seed");
         let error = write_file(&target, "new contents\n", false).expect_err("must not replace");
+        assert!(
+            error.already_exists,
+            "the save must be able to re-pick the next copy name"
+        );
         assert!(
             error.message.contains("already exists"),
             "{}",

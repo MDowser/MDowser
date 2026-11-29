@@ -194,6 +194,39 @@ fn a_match_above_the_fold_scrolls_into_view() {
     );
 }
 
+/// A match inside a heading LINK uses the whole-fragment fallback; it must
+/// still record its rect so the walk confirms visibility and stops retrying
+/// the scroll (the precise prose split path always did).
+#[test]
+fn a_match_in_a_heading_link_settles_its_scroll_request() {
+    let ctx = egui::Context::default();
+    crate::ui::theme::apply(&ctx);
+    let md = "# [Headmark link](https://ex.com/other)\n\nbody\n";
+    let mut tab = loaded_tab(md);
+    let mut store = HistoryStore::in_memory();
+    let mut bookmarks = BookmarkStore::in_memory();
+    let mut favicons = FaviconCache::new();
+    let mut run = |tab: &mut Tab, events: Vec<egui::Event>| {
+        frame(&ctx, tab, &mut store, &mut bookmarks, &mut favicons, events)
+    };
+    for _ in 0..3 {
+        let _ = run(&mut tab, Vec::new());
+    }
+    tab.find.show(tab.doc_generation);
+    tab.find.query = "headmark".to_string();
+    let mut texts = run(&mut tab, Vec::new());
+    for _ in 0..8 {
+        texts = run(&mut tab, Vec::new());
+    }
+    assert_eq!(tab.find.total, 1);
+    assert!(
+        !tab.find.scroll_to_current,
+        "an on-screen heading link match must stop the scroll retry"
+    );
+    let y = text_y(&texts, "Headmark link").expect("the heading link is painted");
+    assert!((0.0..700.0).contains(&y), "and stays on screen: y={y}");
+}
+
 /// `Enter` in the focused query field steps to the next match (the field
 /// keeps the keyboard, like a browser's find box) and `Shift+Enter` steps
 /// back to it.

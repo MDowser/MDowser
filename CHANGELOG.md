@@ -131,7 +131,6 @@ credential-redaction hardening and release packaging fixes.
 - `make dist` is documented as "every target this host can build" instead of
   "EVERY platform": Windows arm64 needs a native ARM runner and the RPM needs
   `rpmbuild` on Linux. (`Makefile`, `docs/BUILDING.md`.)
-
 - Find-in-page no longer lowercases and collects a match range list for
   fragments that contain color emoji: those are painted by the emoji path, so
   the expensive pass is skipped up front. (`src/viewer/inline/mod.rs`.)
@@ -141,6 +140,17 @@ credential-redaction hardening and release packaging fixes.
 
 ### Fixed
 
+- A same-frame `Ctrl/Cmd+W` now closes the tab that was active when the keys
+  were read, not the History tab opened by `Ctrl+H`/`Cmd+Y` (or a tab selected
+  by `Ctrl/Cmd+1..9` or created by `Ctrl/Cmd+T`) later in that frame.
+  (`src/app/shortcuts.rs`, `docs/INTERFACE.md`.)
+- Find-in-page now records the current match's rect when the match sits in a
+  heading link or the whole-heading fallback, so the sheet confirms the scroll
+  and stops retrying instead of re-issuing it every frame.
+  (`src/viewer/markdown/headings.rs`, `docs/ARCHITECTURE.md`.)
+- Saving a page no longer fails when another writer claims the chosen file name
+  between the free-name check and the no-replace publish: the save re-picks the
+  next browser-style copy name. (`src/app/save.rs`, `docs/INTERFACE.md`.)
 - An update check that cannot reach GitHub (typically the first automatic
   check racing the network right after launch) no longer leaves the Updates
   card failed until the next week: it retries automatically after 15 s, 1 min
