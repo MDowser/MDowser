@@ -391,6 +391,9 @@ pub fn parse_https(input: &str) -> Result<Url, BrowserError> {
             let authority_end = post.find(['/', '\\', '?', '#']).unwrap_or(post.len());
             let has_userinfo = post[..authority_end].contains('@') || pre.contains('@');
             let is_localhost = pre.eq_ignore_ascii_case("localhost");
+            // A dotted/bracketed spelling, `localhost` or userinfo is a host
+            // (with an optional port). Every other pre-colon token is either
+            // `https` (handled above) or scheme syntax checked below.
             let looks_like_host =
                 pre.contains('.') || pre.contains('[') || is_localhost || has_userinfo;
             // `https:` -> parse as-is (with or without `//`).
@@ -443,11 +446,9 @@ pub fn parse_https(input: &str) -> Result<Url, BrowserError> {
                     crate::util::strip_credentials_for_log(trimmed).into_owned(),
                 ));
             }
-            // Host with port (`example.com:8080`, `localhost:3000`, `user:pass@host`)
-            // falls through to prepend `https://`.
-            if looks_like_host {
-                // Fall through to step 2.
-            } else if is_scheme_syntax(pre) {
+            // Host with port (`example.com:8080`, `localhost:3000`, `user:pass@host`),
+            // i.e. `looks_like_host`, falls through to prepend `https://`.
+            if !looks_like_host && is_scheme_syntax(pre) {
                 // `nas:5000` / `mypi:8080`: a single-label host with a port is
                 // still navigable; only non-numeric tails are scheme syntax
                 // (`javascript:alert`, `foo:bar`).

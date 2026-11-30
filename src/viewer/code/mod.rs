@@ -83,6 +83,11 @@ struct CachedBlock {
     /// per-document line budget, and re-scanning a multi-MB body per frame
     /// wasted the whole point of caching it.
     line_count: usize,
+    /// Byte offset of every line's first character, computed once at cache
+    /// insertion. The plain path uses these to paint only the visible rows;
+    /// walking `body.split('\n')` and skipping to `visible.start` used to
+    /// scan every line above the viewport on EVERY frame of a huge log.
+    line_starts: Vec<usize>,
     /// True when the block is small enough and its language is supported:
     /// [`Self::ensure_spans`] may still tokenize it after a cache hit.
     tokenizable: bool,
@@ -200,6 +205,32 @@ fn line_count(body: &str) -> usize {
     }
 }
 
+/// Byte offset of each line in `body` (including the empty trailing line of
+/// a body that ends with `\n`). Computed ONCE per cached block, alongside
+/// `line_count`, so scrolling a 10 000-line block is O(visible rows), not
+/// O(lines above the viewport) per frame.
+fn line_offsets(body: &str) -> Vec<usize> {
+    let mut out = Vec::with_capacity(line_count(body));
+    out.push(0);
+    for (i, byte) in body.as_bytes().iter().enumerate() {
+        if *byte == b'\n' {
+            out.push(i + 1);
+        }
+    }
+    out
+}
+
+/// Content of line `row`, without the `\n` separator (the same result as
+/// `body.split('\n').nth(row)`, but O(1) from the cached offsets).
+fn line_at<'a>(body: &'a str, starts: &[usize], row: usize) -> &'a str {
+    let start = starts[row];
+    let mut end = starts.get(row + 1).copied().unwrap_or(body.len());
+    if end > start && body.as_bytes()[end - 1] == b'\n' {
+        end -= 1;
+    }
+    &body[start..end]
+}
+
 /// Consumes one code block from `*i` (which must point just past its
 /// `Start(CodeBlock)`) and returns the concatenated text with `*i` left ON
 /// the `End(CodeBlock)`.
@@ -257,6 +288,7 @@ fn block_for(
         let raw = collect_body(events, i);
         let body = visible_body(&raw).to_string();
         let line_count = line_count(&body);
+        let line_starts = line_offsets(&body);
         let too_big = raw.len() > MAX_BYTES || line_count > MAX_LINES;
         let tokenizable = !too_big && hl::is_supported(lang);
         let lines = if tokenize && tokenizable {
@@ -264,7 +296,9 @@ fn block_for(
         } else {
             None
         };
-        let bytes = body.len() + lines.as_ref().map_or(0, spans_bytes);
+        let bytes = body.len()
+            + line_starts.len() * std::mem::size_of::<usize>()
+            + lines.as_ref().map_or(0, spans_bytes);
         // Evict least-recently-used entries in ONE pass (sorted by age):
         // the old `while min_by_key` loop re-scanned the whole map per
         // eviction — O(cap²) in one frame when a new generation refilled a
@@ -281,6 +315,7 @@ fn block_for(
         let block = Rc::new(CachedBlock {
             body,
             line_count,
+            line_starts,
             tokenizable,
             lines: RefCell::new(lines),
             galleys: RefCell::new(Galleys::default()),
@@ -374,13 +409,11 @@ fn render_plain_lines(
     let find_current_bg = find_current_row
         .is_some()
         .then(|| theme::find_current_bg(ui));
-    for (row, line) in block
-        .body
-        .split('\n')
-        .enumerate()
-        .take(visible.end)
-        .skip(visible.start)
-    {
+    // Cached offsets: visit ONLY the visible rows. The old `split('\n')`
+    // walked (and threw away) every line above the viewport on each frame.
+    let last_row = visible.end.min(block.line_starts.len());
+    for row in visible.start.min(last_row)..last_row {
+        let line = line_at(&block.body, &block.line_starts, row);
         let text = if line.is_empty() { " " } else { line };
         let mut rt = egui::RichText::new(text)
             .monospace()

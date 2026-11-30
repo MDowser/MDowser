@@ -110,6 +110,19 @@ fn status_for<'a>(images: &'a mut ImageCache, img: &ImageFrag, interactive: bool
     images.status(&img.url)
 }
 
+/// Failure reason in an accessible name: same sanitization and cap as the
+/// hover tooltip, so a server-controlled string cannot inject credentials or
+/// an unbounded message into the accessibility tree.
+fn failed_a11y(reason: &str) -> String {
+    let clean = crate::util::strip_credentials_for_log(reason);
+    let short = crate::util::truncate_chars(&clean, crate::config::MAX_LOG_LINE_CHARS);
+    if short.trim().is_empty() {
+        "Image could not be loaded".to_string()
+    } else {
+        format!("Image could not be loaded: {short}")
+    }
+}
+
 /// Accessible name for an image widget: author `alt` when present, else a
 /// status description (screen readers otherwise get nothing at all).
 /// Returns borrowed text when possible to avoid a per-frame allocation;
@@ -128,7 +141,7 @@ fn image_a11y<'a>(alt: &'a str, status: &Status<'_>) -> std::borrow::Cow<'a, str
             }
         }
         Status::Loading => "Loading image",
-        Status::Failed(_) => "Image could not be loaded",
+        Status::Failed(reason) => return std::borrow::Cow::Owned(failed_a11y(reason)),
         Status::Unavailable => "Image limit reached",
     })
 }
@@ -551,7 +564,7 @@ fn floor_sides(size: egui::Vec2) -> egui::Vec2 {
 
 #[cfg(test)]
 mod tests {
-    use super::{fit_to_height, fit_to_width, INLINE_H};
+    use super::{failed_a11y, fit_to_height, fit_to_width, INLINE_H};
     use eframe::egui;
 
     /// Float comparison for aspect-scaled sizes (a scale factor is never
@@ -561,6 +574,18 @@ mod tests {
             (actual - expected).length() <= 0.01,
             "expected {expected:?}, got {actual:?}"
         );
+    }
+
+    /// A failed image's accessible name carries the (sanitized, bounded)
+    /// reason; sighted users see the same detail in the hover tooltip.
+    #[test]
+    fn failed_image_a11y_keeps_a_bounded_clean_reason() {
+        let name = failed_a11y("https://user:secret@example.org/x.png: unsupported type");
+        assert!(name.starts_with("Image could not be loaded: "));
+        assert!(name.contains("unsupported type"));
+        assert!(!name.contains("secret"), "credentials must be stripped");
+        assert!(name.chars().count() <= crate::config::MAX_LOG_LINE_CHARS + 40);
+        assert_eq!(failed_a11y(""), "Image could not be loaded");
     }
 
     #[test]

@@ -213,7 +213,7 @@ fn settings_body_with(dir: &Path, key: &str, value: &str) -> io::Result<String> 
         // COPY: an over-budget body is refused WITHOUT poisoning the cached
         // body (a later, smaller change must still be able to write).
         let mut updated = body.clone();
-        set_key_in_body(&mut updated, key, value);
+        set_key_in_body(&mut updated, key, value)?;
         check_settings_budget(&updated)?;
         *body = updated.clone();
         return Ok(updated);
@@ -235,7 +235,7 @@ fn settings_body_with(dir: &Path, key: &str, value: &str) -> io::Result<String> 
         },
     };
     let mut body = body;
-    set_key_in_body(&mut body, key, value);
+    set_key_in_body(&mut body, key, value)?;
     check_settings_budget(&body)?;
     // Create/cache the body for the rest of the process. `cleanup_legacy_files`
     // runs once per directory here instead of on every read/write.
@@ -467,10 +467,17 @@ impl SettingsWrites {
                     *guard = None;
                 }
                 Some(worker) => {
-                    drained &= worker.flush(remaining);
-                    if !worker.busy() {
+                    if worker.flush(remaining) {
                         self.park_outcome(worker, session);
                         *guard = None;
+                    } else {
+                        // Timed out while the worker had already picked up
+                        // the job (`pending == 0` but not `finished` yet).
+                        // Retiring it here would drop a `succeeded` signal
+                        // landing just after the deadline and leave a stale
+                        // warning in Preferences. Keep it alive: the next
+                        // flush sees `worker_dead()` and parks the outcome.
+                        drained = false;
                     }
                 }
                 None => {}
@@ -526,7 +533,25 @@ pub(crate) fn flush_settings_writes() {
 
 /// Replaces (or appends) one `key=value` line in `body`, dropping duplicate
 /// occurrences of the key and blank lines.
-fn set_key_in_body(body: &mut String, key: &str, value: &str) {
+///
+/// Both inputs are validated BEFORE the body is touched: a newline (or an
+/// `=` in the key) would inject extra settings into the encrypted file and
+/// silently override values written by other preferences. All current
+/// callers pass app-generated keys/values, but this is the single write
+/// funnel, so the format invariant belongs here rather than at each caller.
+fn set_key_in_body(body: &mut String, key: &str, value: &str) -> io::Result<()> {
+    if key.is_empty() || key.contains(['=', '\n', '\r']) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid settings key (empty, or contains '=' or a newline)",
+        ));
+    }
+    if value.contains(['\n', '\r']) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid settings value (contains a newline)",
+        ));
+    }
     let prefix = format!("{key}=");
     let existing = std::mem::take(body);
     let mut replaced = false;
@@ -553,4 +578,5 @@ fn set_key_in_body(body: &mut String, key: &str, value: &str) {
         body.push_str(value);
         body.push('\n');
     }
+    Ok(())
 }

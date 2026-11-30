@@ -25,6 +25,20 @@ pub(super) fn plain(text: &str) -> Frag<'static> {
     }
 }
 
+/// Alt assembly must cap the TOTAL char count across many fragments (the
+/// old prefix-rescanning loop was quadratic for exporter-generated alts).
+#[test]
+fn image_alt_is_bounded_across_many_fragments() {
+    let many: Vec<Frag<'static>> = (0..200).map(|_| plain("abcdefghij")).collect();
+    let alt = super::frags::alt_text(&many);
+    assert_eq!(alt.chars().count(), crate::config::MAX_IMAGE_ALT_CHARS);
+    assert!(alt.starts_with("abcdefghij"));
+    assert!(alt.ends_with('.'), "a truncated alt keeps an ellipsis tail");
+
+    let with_newline = [plain("a"), plain("\n"), plain("b")];
+    assert_eq!(super::frags::alt_text(&with_newline), "a b");
+}
+
 /// The incremental labels hash must stay identical to the old
 /// `join("\x1f")` key: changing it would silently forget the tab a reader
 /// selected before updating the app.

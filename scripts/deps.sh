@@ -10,7 +10,7 @@
 #   ./scripts/deps.sh              # everything this host can use   (= make deps)
 #   ./scripts/deps.sh toolchain    # Rust/cargo, nasm, python3
 #   ./scripts/deps.sh cross        # zig + cargo-zigbuild (macOS, or x86_64 Linux for aarch64); macOS also mingw-w64 + rustup targets
-#   ./scripts/deps.sh packaging    # desktop-file-utils, appstream(-glib), mandoc, rpm, flatpak-builder, lintian, PyYAML
+#   ./scripts/deps.sh packaging    # desktop-file-utils, appstream(-glib), mandoc, rpm, flatpak-builder, lintian, PyYAML, pinned flatpak-cargo-generator
 #   SKIP_SETUP=1 ./scripts/deps.sh # dry run: report only, install nothing
 #
 # Notes:
@@ -312,6 +312,64 @@ ensure_pyyaml() {
     fi
 }
 
+# The Flatpak build needs flatpak-cargo-generator.py to vendor Cargo.lock.
+# CI fetches the script at a pinned commit AND verifies its SHA256; `make deps`
+# must do the same, otherwise a fresh host has no way to run `make flatpak`
+# (cargo-sources.json is gitignored and regenerated on every bump). Install it
+# into a user venv so no sudo/PATH assumptions are needed.
+ensure_flatpak_cargo_generator() {
+    _fcg_base="${XDG_DATA_HOME:-$HOME/.local/share}/mdowser/fcg"
+    _fcg_wrapper="$(flatpak_generator_path)"
+    if [ -x "$_fcg_wrapper" ]; then
+        ok "flatpak-cargo-generator (user venv)"
+        return 0
+    fi
+    if have flatpak-cargo-generator || have flatpak-cargo-generator.py; then
+        ok "flatpak-cargo-generator (PATH)"
+        return 0
+    fi
+    if [ "$SKIP_SETUP" = "1" ]; then
+        skip "flatpak-cargo-generator" 'needed by `make flatpak` (SKIP_SETUP=1)'
+        return 0
+    fi
+    if ! have python3; then
+        skip "flatpak-cargo-generator" "python3 not installed"
+        return 0
+    fi
+    if ! python3 -m venv "$_fcg_base" >/dev/null 2>&1; then
+        skip "flatpak-cargo-generator" "python3 -m venv failed (install python3-venv)"
+        return 0
+    fi
+    # Exact versions: an unpinned pip resolution inside the packaging job is
+    # a supply-chain risk, the same one the workflow avoids by pinning.
+    if ! "$_fcg_base/bin/pip" install --disable-pip-version-check \
+        aiohttp==3.9.5 PyYAML==6.0.2 tomlkit==0.13.3 >/dev/null 2>&1; then
+        skip "flatpak-cargo-generator" "venv pip install failed"
+        return 0
+    fi
+    printf '  get   flatpak-cargo-generator (pinned commit + SHA256)\n'
+    if ! curl --proto '=https' --tlsv1.2 -fsSL \
+        "https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/41c20aa10819cdb2a4f3ca171758a96d1955c018/cargo/flatpak-cargo-generator.py" \
+        -o "$_fcg_base/flatpak-cargo-generator.py"; then
+        skip "flatpak-cargo-generator" "download failed"
+        return 0
+    fi
+    _fcg_hash="$( { sha256sum "$_fcg_base/flatpak-cargo-generator.py" 2>/dev/null \
+        || shasum -a 256 "$_fcg_base/flatpak-cargo-generator.py"; } | awk '{print $1}')"
+    if [ "$_fcg_hash" != "0a2db6be87d75910facef28ab46d4d6460802e8419ab850d0caa6a364d26b380" ]; then
+        rm -f "$_fcg_base/flatpak-cargo-generator.py"
+        skip "flatpak-cargo-generator" "SHA256 mismatch (refusing to run unverified script)"
+        return 0
+    fi
+    {
+        printf '#!/bin/sh\n'
+        printf 'exec "%s/bin/python3" "%s/flatpak-cargo-generator.py" "$@"\n' "$_fcg_base" "$_fcg_base"
+    } > "$_fcg_wrapper"
+    chmod +x "$_fcg_wrapper"
+    unset _fcg_base _fcg_wrapper _fcg_hash
+    ok "flatpak-cargo-generator (pinned)"
+}
+
 # --- groups ------------------------------------------------------------------
 group_toolchain() {
     step "toolchain (Rust, nasm, python3)"
@@ -379,6 +437,7 @@ group_packaging() {
     # lintian is Debian-only; harmless SKIP elsewhere.
     ensure_pkg lintian "" lintian "" "" 'Debian package lint (Debian only)'
     ensure_pyyaml
+    ensure_flatpak_cargo_generator
 }
 
 # --- main --------------------------------------------------------------------

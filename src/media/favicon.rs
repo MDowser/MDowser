@@ -139,8 +139,13 @@ impl FaviconCache {
         // The cache is saturated with icons that cannot be evicted:
         // answering with the fallback glyph is the only possible outcome,
         // so skip the parse/allocation the unknown-origin path would do.
+        // Refresh the O(1) flag first: a `Failed` slot may have appeared
+        // since the last `poll` (which returns early when settled).
         if self.at_capacity {
-            return None;
+            self.update_capacity();
+            if self.at_capacity {
+                return None;
+            }
         }
         let parsed = Url::parse(url).ok()?;
         self.request(&parsed);
@@ -149,6 +154,15 @@ impl FaviconCache {
             Some(Entry::Ready(tex)) => Some(tex.clone()),
             _ => None,
         }
+    }
+
+    /// Recomputes the "nothing evictable, stop probing new origins" flag in
+    /// O(1) from the maintained counters. Kept in one place so the fast paths
+    /// in `texture_for_url` and `poll` cannot disagree after a `Failed` slot
+    /// appears or disappears.
+    fn update_capacity(&mut self) {
+        self.at_capacity =
+            self.entries.len() >= config::MAX_FAVICON_HOSTS && self.failed_count == 0;
     }
 
     /// Records one bounded budget backoff for `key` and reports whether the
@@ -267,6 +281,10 @@ impl FaviconCache {
         // cache walked every entry up to four times per frame (poll runs for
         // the whole session, per frame, settled included).
         if self.loading_count == 0 && self.backoff_count == 0 {
+            // A slot may have been freed (or a probe failed) since the last
+            // frame without any work to do here: keep the flag honest before
+            // the early return, or a saturated cache would never probe again.
+            self.update_capacity();
             return false;
         }
         let mut changed = false;
@@ -456,8 +474,7 @@ impl FaviconCache {
         // A slot may have freed (another tab's navigation released budget):
         // the saturated-cache flag is O(1) from the counters above, so an
         // unknown origin resumes trying without a per-frame walk.
-        self.at_capacity =
-            self.entries.len() >= config::MAX_FAVICON_HOSTS && self.failed_count == 0;
+        self.update_capacity();
         changed
     }
 
@@ -586,6 +603,48 @@ mod tests {
             Some(Entry::Failed) => cache.failed_count += 1,
             Some(Entry::Ready(_)) | None => {}
         }
+    }
+
+    /// A saturated cache must resume probing once a `Failed` slot appears,
+    /// even when `poll` has nothing in flight and therefore returns early.
+    /// The flag used to be refreshed only at the END of `poll`, so a failure
+    /// recorded with no other work pending left every later origin on the
+    /// fallback glyph for the rest of the session.
+    #[test]
+    fn capacity_flag_recovers_on_a_settled_poll() {
+        let _lock = TEXTURE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let ctx = egui::Context::default();
+        let tex = ctx.load_texture(
+            "favicon-capacity-test",
+            egui::ColorImage::new([1, 1], vec![egui::Color32::WHITE]),
+            egui::TextureOptions::LINEAR,
+        );
+        let mut cache = FaviconCache::default();
+        for i in 0..config::MAX_FAVICON_HOSTS {
+            cache
+                .entries
+                .insert(format!("https://h{i}.example"), Entry::Ready(tex.clone()));
+        }
+        cache.update_capacity();
+        assert!(
+            cache.at_capacity,
+            "full cache with no failures is saturated"
+        );
+        assert!(
+            !cache.poll(&ctx),
+            "a settled cache must not report a change"
+        );
+        let victim = cache.entries.keys().next().expect("entries").clone();
+        set_entry(&mut cache, &victim, Entry::Failed);
+        assert!(
+            cache.at_capacity,
+            "the flag is intentionally lazy between frames"
+        );
+        assert!(!cache.poll(&ctx), "still settled after the failure");
+        assert!(
+            !cache.at_capacity,
+            "a Failed slot is evictable: probing must resume"
+        );
     }
 
     /// A probe that resolved between the deadline snapshot and the failure

@@ -335,6 +335,18 @@ pub(crate) fn freshness(headers: &CapturedHeaders, now: u64, default_ttl: u64) -
     }
 }
 
+/// `true` only when a stored record may serve without revalidation.
+///
+/// Both bounds matter. `fresh_until > now` is the normal TTL check; the
+/// `stored_at <= now` half makes the check robust against a wall clock that
+/// moved BACKWARDS (NTP correction, timezone/DST change, resume from
+/// suspend). Without it, a record stored yesterday with a one-hour lifetime
+/// would look fresh again for another hour after a one-day clock rollback.
+/// See `cache::format`'s "Times are Unix seconds" note.
+pub(crate) fn is_fresh(stored_at: u64, fresh_until: u64, now: u64) -> bool {
+    stored_at <= now && now < fresh_until
+}
+
 /// Freshness for a `304 Not Modified` answer.
 ///
 /// RFC 9111 says the stored headers are updated from the 304, but a server
@@ -748,6 +760,21 @@ mod tests {
             refresh_freshness(&no_store, now - 3600, now + 3600, now, 300),
             now
         );
+    }
+
+    #[test]
+    fn is_fresh_rejects_a_rolled_back_clock() {
+        let stored = 1_700_000_000;
+        let until = stored + 3600;
+        // Normal window.
+        assert!(is_fresh(stored, until, stored));
+        assert!(is_fresh(stored, until, stored + 3599));
+        // TTL expired.
+        assert!(!is_fresh(stored, until, stored + 3600));
+        // Clock moved BACKWARD by a day: the TTL must not become fresh again.
+        assert!(!is_fresh(stored, until, stored - 86_400));
+        // A forged/corrupt record "from the future" is never trusted either.
+        assert!(!is_fresh(stored + 10, until, stored));
     }
 
     #[test]

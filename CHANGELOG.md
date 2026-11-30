@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `make deps DEPS=packaging` now installs the pinned
+  `flatpak-cargo-generator` into a user venv (same commit and SHA256 as CI),
+  and `build-flatpak.sh` falls back to it. A fresh Linux host can go from
+  `make deps` to `make flatpak` without manually vendoring `Cargo.lock`. An
+  explicit `make dist-flatpak` now fails instead of reporting SKIP when that
+  build fails. (`scripts/deps.sh`, `scripts/lib.sh`, `scripts/build-flatpak.sh`,
+  `scripts/build-dist.sh`, `docs/BUILDING.md`.)
 - `check-dist.sh --check-marker` validates `latest.txt` in additive
   single-group builds without rejecting their older artifacts, so a finished
   `dist/` can never advertise another version. The CI publish gate now calls
@@ -44,6 +51,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Rendering is more readable and cheaper: the completed task-list checkmark
+  now shares the primary button's WCAG-AA white-on-accent ramp in dark mode,
+  footnote references use the real bold face of their definitions, failed
+  images expose the sanitized failure reason to screen readers, inert footnote
+  markers are no longer announced as links, blockquote paddings use the shared
+  spacing tokens, image alt text is assembled in one pass, and the plain code
+  path paints from cached line offsets instead of rescanning every line above
+  the viewport. (`src/viewer/`, `src/ui/theme/`.)
+- Cache freshness now requires both `stored_at <= now` and `now < fresh_until`
+  for documents, images and favicons. A wall clock moved backwards (NTP,
+  timezone/DST change, suspend/resume) can only cause early revalidation and
+  never makes an already-stored entry look fresh again.
+  (`src/cache/policy.rs`, `src/cache/docs.rs`, `src/cache/images.rs`,
+  `src/cache/favicons.rs`, `docs/ARCHITECTURE.md`.)
 - Version consistency now includes `Cargo.lock` alongside `Cargo.toml`, so a
   stale lockfile can no longer pass `make check-version`/`make test`. The
   release docs state the real `--require --final --expect-all` publish gate
@@ -86,9 +107,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Toolchain resolution without `rustup` on `PATH` now honours the channel pinned in `rust-toolchain.toml` instead of taking the first `stable-*` directory, which could select cargo 1.98 for a crate requiring 1.99. `cargo-zigbuild` is pinned to 0.24.1 with `--locked`, release artifacts are retained for 7 days instead of 1, and the Windows build remaps `CARGO_HOME`/`HOME` as well as `USERPROFILE`. (`Makefile`, `scripts/lib.sh`, `scripts/deps.sh`, `scripts/build-dist.sh`, `windows.ps1`, `.github/workflows/release.yml`, `docs/BUILDING.md`.)
 - Release scripts verify downloaded code before running it: `rustup-init` is checked against the SHA256 published by Rust's dist server (CI and `deps.sh`), and the pinned Flatpak generator is checked against a committed hash. The site-list probe also refuses HTTPS→non-HTTPS redirects. (`.github/workflows/release.yml`, `scripts/deps.sh`, `scripts/sync-builtin-sites.sh`, `docs/SECURITY.md`.)
 - Documentation now matches the code: the README's "only persistent network state" claim is qualified, the Preferences contract lists the Updates/cache cards, `README`/`SECURITY` state the exact User-Agent and refresh semantics, `BUILDING` documents the generator-source hash stamp and the Flatpak 1.98 exception, and `INTERFACE` gives one tab-limit wording. (`README.md`, `docs/ARCHITECTURE.md`, `docs/BUILDING.md`, `docs/SECURITY.md`, `docs/INTERFACE.md`.)
+- Documentation is fully in sync again: `ARCHITECTURE` no longer calls Refresh a conditional revalidation, every script-font size in `THIRD_PARTY_NOTICES` is labelled MiB (the first table already was) and AWS-LC carries its real `ISC AND (Apache-2.0 OR ISC)` expression in the license summary, and `BUILDING`/`SECURITY` document both release-gate passes including `--check-marker`. (`docs/ARCHITECTURE.md`, `docs/BUILDING.md`, `docs/SECURITY.md`, `THIRD_PARTY_NOTICES.md`.)
 
 ### Fixed
 
+- Back, Forward, Reload and Stop now act on the tab that was active when the
+  keys were read, even when another chord in the same frame opened or selected
+  a different tab (Ctrl+T/Ctrl+H/Ctrl+1..9). (`src/app/shortcuts.rs`.)
+- A saturated favicon cache resumes probing new origins after a probe fails on
+  a settled frame: the O(1) capacity flag is refreshed both before the early
+  return of `poll` and on the lookup fast path, instead of only at its end.
+  (`src/media/favicon.rs`.)
+- History byte accounting matches the serialized line exactly (real timestamp
+  digits instead of a constant 24), so `trim()` no longer discards real visits
+  early when the 8 MiB store fills up. (`src/history/persist.rs`.)
+- A settings write that lands just after a bounded flush timeout keeps its
+  worker alive, so its success signal still clears a stale Preferences warning
+  instead of being dropped when the worker is retired. A panic in the cache
+  flusher can no longer leave `flush_running` stuck for the session.
+  (`src/settings/file.rs`, `src/cache/mod.rs`.)
 - Find highlighting no longer panics when a match range lands inside a
   multibyte scalar: byte offsets are walked on char boundaries instead of
   slicing the text, with a regression test. (`src/viewer/inline/`.)
@@ -177,6 +214,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The encrypted-settings writer rejects keys containing `=`, `\n` or `\r` and
+  values containing a newline before touching the body. A future caller can no
+  longer inject arbitrary `key=value` lines into `settings.bin` and silently
+  override other preferences. (`src/settings/file.rs`.)
 - Credentials can no longer leak through error text when a pasted password is
   split across three or more tokens (`user:pa ss word@host`) or across a
   newline (`http://alice:correct\nhorse@example.com/x`): the bounded scan

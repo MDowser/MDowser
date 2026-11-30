@@ -141,20 +141,22 @@ pub(super) fn render_block(
             // lazy marker draw used to fire inside the quote, painting
             // the bullet next to the quoted text.
             //
-            // `BOX_PAD` is the box's padding around the content; `BAR_W` is
-            // the single thick left bar; `QUOTE_GAP` separates consecutive
-            // quote boxes (their backgrounds expand BOX_PAD beyond the
-            // content, so without it the next box would touch).
+            // `box_pad` is the box's padding around the content; `BAR_W` is
+            // the single thick left bar; `quote_gap` separates consecutive
+            // quote boxes (their backgrounds expand box_pad beyond the
+            // content, so without it the next box would touch). The paddings
+            // are the shared spacing tokens, so quote rhythm cannot drift
+            // from the rest of the UI; the bar is a width, not a space.
             const BAR_W: f32 = 5.0;
-            const BOX_PAD: f32 = 8.0;
-            const QUOTE_GAP: f32 = 12.0;
-            // The box grows BOX_PAD above its content, so reserve that much
+            let box_pad: f32 = theme::spacing::M;
+            let quote_gap: f32 = theme::spacing::L;
+            // The box grows box_pad above its content, so reserve that much
             // first: without it the background ate into the gap above and a
             // quote right after a list or paragraph nearly touched it. Not at
             // the top of a container (document, item, quote), where the
             // reserve would only push the content off its marker/edge.
             if quote_at > 0 && !matches!(events[quote_at - 1], Event::Start(_)) {
-                ui.add_space(BOX_PAD);
+                ui.add_space(box_pad);
             }
             let pad = begin_item_block(ui, ctx);
             // The box spans the full quote column (callouts are block
@@ -165,7 +167,7 @@ pub(super) fn render_block(
             let resp = render_indented(ui, pad, |ui| {
                 ui.indent(id, |ui| {
                     box_right = ui.max_rect().max.x;
-                    ui.set_max_width((ui.available_width() - BOX_PAD).max(1.0));
+                    ui.set_max_width((ui.available_width() - box_pad).max(1.0));
                     // Plain quotes render muted `#59636e` text; alert bodies
                     // keep the normal color (callout bodies inherit the
                     // normal text color). Explicit colors (links, code,
@@ -200,11 +202,11 @@ pub(super) fn render_block(
                 let right = if box_right > rect.min.x {
                     box_right
                 } else {
-                    rect.max.x + BOX_PAD
+                    rect.max.x + box_pad
                 };
                 let box_rect = egui::Rect {
-                    min: egui::pos2(rect.min.x - indent_w + 2.0, rect.min.y - BOX_PAD),
-                    max: egui::pos2(right, rect.max.y + BOX_PAD),
+                    min: egui::pos2(rect.min.x - indent_w + 2.0, rect.min.y - box_pad),
+                    max: egui::pos2(right, rect.max.y + box_pad),
                 };
                 let fill = match accent {
                     Some(c) => theme::tint(c, 24),
@@ -240,7 +242,7 @@ pub(super) fn render_block(
             // when the quote closes its container (end of document, item or
             // another quote): that trailing gap was dead scroll space.
             if *i < events.len() && !matches!(events[*i], Event::End(_)) {
-                ui.add_space(QUOTE_GAP);
+                ui.add_space(quote_gap);
             }
         }
         Event::Start(Tag::CodeBlock(kind)) => {

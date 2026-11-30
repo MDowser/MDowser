@@ -18,7 +18,7 @@
 
 use super::format::{now_secs, read_string, read_u64, read_u8, write_string, write_u64};
 use super::images::{parse_image, serialize_image, serialized_image_len, ImageHit, ImageRecord};
-use super::policy::CapturedHeaders;
+use super::policy::{is_fresh, CapturedHeaders};
 use crate::config;
 use crate::store::crypto::{decrypt, encrypt};
 use std::collections::HashMap;
@@ -144,7 +144,7 @@ impl FaviconStore {
         if record.fetched_url.parse::<url::Url>().is_err() {
             return None;
         }
-        if record.fresh_until > now {
+        if is_fresh(record.stored_at, record.fresh_until, now) {
             Some(ImageHit::Fresh(record))
         } else {
             Some(ImageHit::Stale(record))

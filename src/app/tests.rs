@@ -1244,6 +1244,32 @@ fn close_shortcut_closes_the_tab_active_when_the_keys_were_read() {
     );
 }
 
+/// Back belongs to the tab that was active when the keys were read, not to
+/// a tab opened by another chord in the same frame.
+#[test]
+fn back_shortcut_uses_the_tab_active_when_the_keys_were_read() {
+    let ctx = eframe::egui::Context::default();
+    crate::ui::theme::apply(&ctx);
+    let mut app = app_with(vec![Tab::new(1)], 0);
+    app.tabs[0].open_history(true);
+    assert!(matches!(app.tabs[0].state, TabState::History));
+
+    press_shortcuts(
+        &ctx,
+        &mut app,
+        &[
+            (eframe::egui::Modifiers::COMMAND, eframe::egui::Key::T),
+            (eframe::egui::Modifiers::ALT, eframe::egui::Key::ArrowLeft),
+        ],
+    );
+
+    assert_eq!(app.tabs.len(), 2, "Ctrl+T opened and activated a new tab");
+    assert!(
+        matches!(app.tabs[0].state, TabState::Home),
+        "Back must act on the original tab, not the one opened this frame"
+    );
+}
+
 /// Browser Back/Forward: Alt+Left/Right traverse the page history, while a
 /// focused bookmark tile keeps Alt+Left/Right for its own grid reorder.
 #[test]

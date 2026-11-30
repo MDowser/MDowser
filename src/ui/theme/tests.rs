@@ -580,6 +580,20 @@ fn sized_buttons_center_their_label() {
     }
 }
 
+/// The shared white-on-accent fill (primary button AND task-list checkmark)
+/// clears WCAG AA in both themes without re-deriving the ramp at each caller.
+#[test]
+fn white_ink_on_accent_stays_readable_in_both_themes() {
+    for (dark_mode, scheme) in [(false, light()), (true, dark())] {
+        let fill = super::accent_fill_for_white_ink(&scheme, dark_mode);
+        let ratio = contrast(egui::Color32::WHITE, fill);
+        assert!(
+            ratio >= 4.5,
+            "dark_mode={dark_mode}: white on accent {ratio:.2} below WCAG AA"
+        );
+    }
+}
+
 /// The accent-filled button (the error view's "open in your browser" escape
 /// hatch) keeps its white label at WCAG AA in both themes and EVERY pointer
 /// state: the raw dark accent is a light blue (white on it measured ~3.1:1),

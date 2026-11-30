@@ -20,8 +20,10 @@
 //!   index can never turn into a path component (or a panicking slice).
 //! - Times are Unix seconds (`SystemTime`): persistable across restarts,
 //!   unlike `Instant`. Clock jumps are tolerated: expiry is advisory (a
-//!   wildly future clock only delays revalidation; a past clock only causes
-//!   an early revalidation, never stale serving past `stored_at` sanity).
+//!   wildly future clock only delays revalidation), while a past clock can
+//!   only cause early revalidation — [`super::policy::is_fresh`] requires
+//!   `stored_at <= now` as well as `now < fresh_until`, so a rollback never
+//!   makes an already-stored entry look fresh again.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

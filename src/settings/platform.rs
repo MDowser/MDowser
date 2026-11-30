@@ -326,7 +326,11 @@ fn read_regular_file_impl(path: &Path, max_len: u64, tighten_perms: bool) -> Opt
     if !file.metadata().ok()?.is_file() {
         return None;
     }
-    let mut out = Vec::with_capacity(meta.len().min(max_len) as usize);
+    // `u64 -> usize` must saturate on 32-bit hosts: an `as` cast would wrap
+    // and under-reserve the buffer (the read loop still enforces `max_len`,
+    // but then pays for repeated reallocations on a capped store).
+    let cap = usize::try_from(meta.len().min(max_len)).unwrap_or(0);
+    let mut out = Vec::with_capacity(cap);
     // 64 KiB chunks: an 8 KiB buffer made a capped 48 MiB store pay ~6 000
     // `read(2)` syscalls (and an extend per chunk) on the load path.
     let mut chunk = [0u8; 64 * 1024];

@@ -24,7 +24,7 @@ use super::format::{
     is_stem, now_secs, read_bytes, read_string, read_u64, read_u8, shard_for, stem_for,
     write_string, write_u64,
 };
-use super::policy::{doc_host_key, CapturedHeaders};
+use super::policy::{doc_host_key, is_fresh, CapturedHeaders};
 use crate::config;
 use crate::store::crypto::{decrypt, encrypt};
 use std::collections::HashMap;
@@ -644,7 +644,7 @@ impl DocsStore {
 }
 
 fn classify(record: DocRecord, now: u64) -> DocHit {
-    if record.fresh_until > now {
+    if is_fresh(record.stored_at, record.fresh_until, now) {
         DocHit::Fresh(record)
     } else {
         DocHit::Stale(record)
@@ -1122,6 +1122,10 @@ mod tests {
         let hit = store.lookup("https://ex.com/love", 1_700_000_100).unwrap();
         assert!(matches!(hit, DocHit::Fresh(_)));
         let hit = store.lookup("https://ex.com/love", 1_800_000_000).unwrap();
+        assert!(matches!(hit, DocHit::Stale(_)));
+        // A wall clock moved backwards must not make a stored entry fresh
+        // again (the index is authoritative for BOTH time bounds).
+        let hit = store.lookup("https://ex.com/love", 1_699_900_000).unwrap();
         assert!(matches!(hit, DocHit::Stale(_)));
         assert!(store
             .lookup("https://ex.com/other", 1_700_000_100)

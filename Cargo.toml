@@ -120,8 +120,8 @@ url = "2.5"
 # ring-sig-verify code is compiled that this app never calls).
 aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys"] }
 # CommonMark parser with extensions (tables, footnotes, ...).
-# Only Parser/Options/Events are used (see `markdown/document/`,
-# `viewer/`): no `html` module, no `getopts` binary. Default features
+# Only Parser/Options/Events are used (see `src/markdown/document/` and
+# `src/viewer/`): no `html` module, no `getopts` binary. Default features
 # would compile both for nothing, so keep the bare parser.
 # 0.13.6 is the first release fixing RUSTSEC-2026-0433 (quadratic parsing
 # of nested image wikilinks with ENABLE_WIKILINKS; the option is not enabled

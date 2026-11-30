@@ -576,7 +576,9 @@ must not carry a marker. `--final` makes the metadata mandatory (checksum
 coverage plus the marker); it implies `--require`, so `make check-dist`, `make
 dist` and CI fail on a missing `dist/`, no downloadable build at all, no
 metadata, or a missing inspector (no python3) instead of reporting a silent
-SKIP.
+SKIP. An additive run uses `--allow-mixed` for the first pass and
+`--check-marker` for the second: the version comparison is skipped only until
+the metadata exists, never for a freshly written `latest.txt`.
 
 The gate unpacks `.zip`, `.deb` and tar archives, but cannot unpack an RPM's
 cpio or a Flatpak's OSTree commit with the Python standard library: those two

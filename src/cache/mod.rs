@@ -620,7 +620,11 @@ impl CacheManager {
             .name("mdowser-cache-flush".into())
             .spawn(|| {
                 if let Some(cache) = global() {
-                    cache.flush_now();
+                    // `flush_running` gates every future scheduled flush.
+                    // A panic anywhere in serialization must not leave it
+                    // stuck at `true` for the rest of the session: catch the
+                    // unwind, then ALWAYS clear the flag.
+                    let _ = crate::util::guard_panics(|| cache.flush_now());
                     cache.lock().flush_running = false;
                 }
             });

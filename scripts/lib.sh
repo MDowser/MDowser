@@ -191,3 +191,11 @@ sweep_xattrs() {
     command -v xattr >/dev/null 2>&1 || return 0
     xattr -cr "$1" 2>/dev/null || true
 }
+
+# Where `make deps packaging` installs the pinned flatpak-cargo-generator
+# wrapper (a user venv, no sudo and no PATH assumptions). build-flatpak.sh
+# falls back to this path when no generator is on PATH; the release workflow
+# installs the same pinned script into /usr/local/bin instead.
+flatpak_generator_path() {
+    printf '%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}/mdowser/fcg/bin/flatpak-cargo-generator"
+}

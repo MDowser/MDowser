@@ -835,6 +835,21 @@ const SUP_REF_SCALE: f32 = 0.72;
 /// baseline sits ~0.75em into the box, so ~0.09 of it clears the line.
 const SUP_REF_RAISE_FACTOR: f32 = 0.09;
 
+/// Accessible role/name of a footnote reference. An inert reference (no
+/// definition in the document) is a label, never a link: screen readers must
+/// not announce an action the marker cannot perform. Kept pure so the
+/// contract is testable without rendering a frame.
+pub(crate) fn fnref_a11y(clickable: bool, text: &str) -> (egui::Role, String) {
+    (
+        if clickable {
+            egui::Role::Link
+        } else {
+            egui::Role::Label
+        },
+        format!("Footnote {text}"),
+    )
+}
+
 /// Renders one footnote reference as a superscript marker.
 ///
 /// The source `[^label]` spelling never reaches the screen — the marker shows
@@ -866,7 +881,10 @@ pub(crate) fn render_superscript_ref(
     } else {
         ui.visuals().hyperlink_color
     };
-    let font = egui::FontId::proportional((size * SUP_REF_SCALE).round());
+    // Footnote references use the SAME real bold face as their definitions
+    // (docs/RENDERING.md "Fonts"): the number is the marker tying the two
+    // together, and a proportional ~11px digit is noticeably harder to read.
+    let font = egui::FontId::new((size * SUP_REF_SCALE).round(), theme::strong_family());
     let galley =
         ui.fonts_mut(|fonts| fonts.layout_no_wrap(f.text.clone().into_owned(), font, color));
     // Tall enough for its own line and never taller than the body line: a
@@ -907,13 +925,14 @@ pub(crate) fn render_superscript_ref(
     } else {
         egui::CursorIcon::Default
     });
-    // Accessible name: the marker's meaning is not in its glyphs.
-    resp.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Link,
-            true,
-            format!("Footnote {}", f.text.as_ref()),
-        )
+    // Accessible name: the marker's meaning is not in its glyphs. An inert
+    // reference (no definition in the document) is a label, not a link —
+    // announcing "link" for something that cannot be activated misleads
+    // screen-reader users.
+    let a11y_text = f.text.clone().into_owned();
+    resp.widget_info(move || {
+        let (role, name) = fnref_a11y(clickable, &a11y_text);
+        egui::WidgetInfo::labeled(role, true, name)
     });
     if clickable {
         if dest.starts_with('#') {

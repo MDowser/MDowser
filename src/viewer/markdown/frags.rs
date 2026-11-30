@@ -12,6 +12,32 @@
 
 use super::*;
 
+/// Bounded image alt text, assembled in ONE pass over the fragments.
+///
+/// Re-counting `alt.chars()` after every append made a long alt split into
+/// many inline events quadratic (and that ran per image per frame). Now the
+/// running char count is maintained while appending; the result is identical
+/// because `truncate_chars` respects the exact remaining budget.
+pub(super) fn alt_text(frags: &[Frag<'_>]) -> String {
+    let mut alt = String::new();
+    let mut used = 0usize;
+    for f in frags {
+        let room = MAX_IMAGE_ALT_CHARS.saturating_sub(used);
+        if room == 0 {
+            break;
+        }
+        let text = if f.text.as_ref() == "\n" {
+            " "
+        } else {
+            f.text.as_ref()
+        };
+        let piece = truncate_chars(text, room);
+        used = used.saturating_add(piece.chars().count());
+        alt.push_str(&piece);
+    }
+    alt.trim().to_string()
+}
+
 /// Collects inline content until the next `End` event (left unconsumed).
 ///
 /// - Recurses for emphasis / strong / strikethrough / links / images.
@@ -107,24 +133,9 @@ pub(super) fn collect_inline<'e>(
                 }
                 // Bound the alt while collecting (same reason): stop once the
                 // display cap is reached instead of concatenating megabytes.
-                // Each fragment is cut to the remaining char budget with the
-                // shared ellipsis rule before appending, so one oversized
-                // `Text` event (up to the whole 10 MiB body) is never copied
-                // or rescanned per frame.
-                let mut alt = String::new();
-                for f in &alt_frags {
-                    let room = MAX_IMAGE_ALT_CHARS.saturating_sub(alt.chars().count());
-                    if room == 0 {
-                        break;
-                    }
-                    let text = if f.text.as_ref() == "\n" {
-                        " "
-                    } else {
-                        f.text.as_ref()
-                    };
-                    alt.push_str(&truncate_chars(text, room));
-                }
-                let alt = alt.trim().to_string();
+                // `alt_text` uses a running char count, so a long alt split
+                // into many events never rescans its own prefix per frame.
+                let alt = alt_text(&alt_frags);
                 let Some(abs) = abs else {
                     // Unfetchable destination (non-https / inert): keep the
                     // textual placeholder; inside a link it stays clickable.

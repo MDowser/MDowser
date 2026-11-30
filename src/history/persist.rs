@@ -369,11 +369,22 @@ impl HistoryStore {
     }
 }
 
-/// Plaintext bytes one entry costs in the serialized file (upper bound).
+/// Plaintext bytes one entry costs in the serialized file, in the exact
+/// shape `HistoryStore::serialize` emits. The accounting drives `trim()`, so a loose
+/// upper bound here would discard real visits early once the store nears
+/// its byte cap (see `bookmarks::persist::entry_bytes` for the same rule).
 pub(super) fn entry_bytes(visit: &Visit) -> usize {
-    // 20 timestamp digits (u64 max, so the bound holds for a forged file
-    // too) + two tabs + newline + fields.
-    24 + visit.url.len() + visit.title.as_deref().map_or(0, str::len)
+    /// Decimal digits of `value` (at least one).
+    fn digits(mut value: u64) -> usize {
+        let mut count = 1;
+        while value >= 10 {
+            value /= 10;
+            count += 1;
+        }
+        count
+    }
+    // `timestamp \t url \t title \n`
+    3 + digits(visit.visited_at) + visit.url.len() + visit.title.as_deref().map_or(0, str::len)
 }
 
 /// Parses the serialized plaintext. Invalid lines are skipped: a partial

@@ -190,6 +190,7 @@ bootstrap; pass `SKIP_SETUP=1` to keep auto-install off):
 ./scripts/check-dist.sh --require --final  # release gate over dist/ (= make check-dist)
 ./scripts/check-dist.sh --require        # strict version/privacy check before metadata exists
 ./scripts/check-dist.sh --allow-mixed    # additive dist/ holding several versions
+./scripts/check-dist.sh --allow-mixed --check-marker  # additive gate after metadata is written
 ./scripts/check-dist.sh --expect-all     # require EVERY advertised target before a manual upload
 ./scripts/validate.sh              # packaging metadata checks (= make validate)
 ./scripts/install.sh               # binary + Linux desktop tree under PREFIX (= make install)
@@ -225,12 +226,17 @@ Whichever mode runs, `scripts/build-dist.sh` verifies the result twice: before
 the release metadata, with `check-dist.sh --require` (complete modes) or
 `--require --allow-mixed` (a single added group), and again after
 `SHA256SUMS.txt`/`latest.txt` are written, with `--require --final` for a
-complete set. The strict pass rejects an artifact whose name does not encode
-the `Cargo.toml` version, so a package left by an earlier run cannot be
+complete set and `--require --allow-mixed --check-marker` for an added group.
+The strict pass rejects an artifact whose name does not encode the
+`Cargo.toml` version, so a package left by an earlier run cannot be
 checksummed and published as this release. `--allow-mixed` exists only for an
-additive `dist/`: it skips the version and update-marker comparison while
-still verifying every listed checksum, and `build-dist.sh` drops the old
-checksum file when an additive run starts.
+additive `dist/`: the FIRST pass skips the version and update-marker comparison
+while still verifying every listed checksum (and `build-dist.sh` drops the old
+checksum file when an additive run starts); the SECOND pass re-enables the
+marker check with `--check-marker`, so a freshly written `latest.txt` can never
+name a different version. Old artifacts from another version are permitted in
+an additive run by design — before publishing them by hand, run
+`./scripts/check-dist.sh --expect-all` to require the full target set.
 
 `--all` generates all of the above plus (the version comes from `Cargo.toml`;
 shown here as `<ver>`):
@@ -410,9 +416,9 @@ Integrity checks share the same pass:
 skips only the version/marker comparisons for an additive `dist/` that
 intentionally holds several versions. `scripts/build-dist.sh` runs the gate
 before writing `SHA256SUMS.txt` and again after the metadata is final; the CI
-`publish` job re-runs `--require --final --expect-all` over the merged set, so `make dist`
-fails instead of publishing a stale or incomplete release, and no python3
-fails instead of skipping. The `publish` job's privacy pass is needle-based on
+`publish` job re-runs `--require --final --expect-all` over the merged set, so the release
+gate fails instead of publishing a stale or incomplete release, and a missing
+python3 fails instead of being silently skipped. The `publish` job's privacy pass is needle-based on
 ITS `$HOME`/hostname: macOS-only `/Users/runner` or Windows-only `C:\Users\…`
 leaks are caught by each job's own gate, not the merged one.
 

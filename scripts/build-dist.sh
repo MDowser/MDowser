@@ -389,6 +389,13 @@ try_strip() {
 # --- generic setup: adds a rustup target (idempotent) --------------------------
 need_target() {
     # $1 = triple
+    # A toolchain installed without rustup has no `rustup target add`; do not
+    # let `set -e` abort the whole dist run on a missing command (the caller
+    # already has a best-effort SKIP path for a missing target).
+    if ! have rustup; then
+        warn "target $1 (rustup not installed; install it or add the target manually)"
+        return 1
+    fi
     if rustup target list --installed 2>/dev/null | grep -qx "$1"; then
         return 0
     fi
@@ -1072,6 +1079,13 @@ do_flatpak() {
     if "$ROOT/scripts/build-flatpak.sh"; then
         BUILT="$BUILT linux-flatpak"
     else
+        # An explicit `make dist-flatpak` asked for exactly this artifact:
+        # silently turning its failure into a SKIP would let `make dist`
+        # print OK with no .flatpak after a very long build.
+        if [ "$MODE" = "--flatpak" ]; then
+            echo "ERROR: flatpak build failed (see scripts/build-flatpak.sh)" >&2
+            exit 1
+        fi
         warn "linux-flatpak (build failed; see scripts/build-flatpak.sh)"
     fi
 }

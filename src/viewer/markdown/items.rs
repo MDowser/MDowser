@@ -108,7 +108,14 @@ pub(super) fn draw_task_checkbox(ui: &mut egui::Ui, done: bool) -> f32 {
     let radius = egui::CornerRadius::same(crate::ui::theme::radius::SMALL);
     let painter = ui.painter();
     if done {
-        painter.rect_filled(box_rect, radius, s.primary);
+        // Same white-on-accent ramp as the primary button; the raw dark
+        // accent only gives white ~3.1:1 in dark mode (the check mark is the
+        // state indicator, so it must stay legible).
+        painter.rect_filled(
+            box_rect,
+            radius,
+            theme::accent_fill_for_white_ink(s, ui.visuals().dark_mode),
+        );
         // White check mark: two strokes, like the native control.
         let at = |x: f32, y: f32| box_rect.lerp_inside(egui::vec2(x, y));
         painter.add(egui::Shape::line(

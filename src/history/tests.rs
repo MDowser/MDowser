@@ -672,3 +672,32 @@ fn now_for_test() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }
+
+/// Byte accounting must match the serialized line exactly: `trim()` uses it
+/// to decide which visits to drop, so overestimating it loses real history.
+#[test]
+fn entry_bytes_matches_serialized_line() {
+    for (visited_at, url, title) in [
+        (0, "https://a.example/", None),
+        (
+            1_700_000_000,
+            "https://example.org/long/path",
+            Some("A title"),
+        ),
+        (u64::MAX, "https://x.example/", Some("")),
+    ] {
+        let visit = Visit {
+            visited_at,
+            url: url.to_owned(),
+            title: title.map(str::to_owned),
+        };
+        let mut store = HistoryStore::in_memory();
+        store.entries.push(visit);
+        let serialized = store.serialize();
+        assert_eq!(
+            super::persist::entry_bytes(&store.entries[0]),
+            serialized.len(),
+            "timestamp {visited_at}"
+        );
+    }
+}

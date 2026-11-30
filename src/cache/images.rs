@@ -23,7 +23,7 @@ use super::format::{
     is_stem, now_secs, read_bytes, read_string, read_u64, read_u8, shard_for, stem_for,
     write_bytes, write_string, write_u64,
 };
-use super::policy::CapturedHeaders;
+use super::policy::{is_fresh, CapturedHeaders};
 use crate::config;
 use crate::store::crypto::{decrypt, encrypt, OVERHEAD_BYTES};
 use std::collections::HashMap;
@@ -293,7 +293,7 @@ impl ImageStore {
         // without rewriting a multi-megabyte body (see `refresh`).
         record.stored_at = entry.stored_at;
         record.fresh_until = entry.fresh_until;
-        if record.fresh_until > now {
+        if is_fresh(record.stored_at, record.fresh_until, now) {
             Some(ImageHit::Fresh(record))
         } else {
             Some(ImageHit::Stale(record))
@@ -676,7 +676,10 @@ mod tests {
             content_type: Some("image/png".to_string()),
             ..Default::default()
         };
-        let fresh_until = 1_700_003_900;
+        // A 304 updates `stored_at` to the CURRENT time: use the same clock
+        // for the lookup so the freshness check sees a coherent timeline.
+        let now = now_secs();
+        let fresh_until = now + 900;
         assert_eq!(
             store.refresh("https://ex.com/a.png", fresh_until, &headers),
             Some(0)
@@ -684,7 +687,7 @@ mod tests {
         let after = std::fs::read(&path).expect("body");
         assert_eq!(before, after, "the body must not be rewritten");
         match store
-            .lookup("https://ex.com/a.png", 1_700_003_700)
+            .lookup("https://ex.com/a.png", now + 100)
             .expect("hit")
         {
             ImageHit::Fresh(hit) => assert_eq!(hit.fresh_until, fresh_until),

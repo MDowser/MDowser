@@ -395,3 +395,31 @@ fn prefs_window_geometry_roundtrip() {
     );
     cleanup(&dir);
 }
+
+/// The `key=value` writer is the single funnel for persisted preferences:
+/// a newline or an `=` in a key must be refused before it can inject extra
+/// lines into the encrypted body, and a newline in a value must not split it.
+#[test]
+fn write_setting_refuses_body_injection() {
+    let dir = tmp_dir("key-injection");
+    for (key, value) in [
+        ("zoom\nzoom", "1.5"),
+        ("zoom\rzoom", "1.5"),
+        ("zoom=extra", "1.5"),
+        ("", "1.5"),
+        ("zoom", "1.5\ninjected=1"),
+        ("zoom", "1.5\rinjected=1"),
+    ] {
+        let err = write_setting(&dir, key, value).unwrap_err();
+        assert_eq!(
+            err.kind(),
+            std::io::ErrorKind::InvalidInput,
+            "{key:?}/{value:?}"
+        );
+    }
+    // A refused write neither poisons the cached body nor writes a file.
+    assert!(read_setting(&dir, "zoom").is_none());
+    write_setting(&dir, "zoom", "1.25").unwrap();
+    assert_eq!(read_setting(&dir, "zoom").as_deref(), Some("1.25"));
+    cleanup(&dir);
+}

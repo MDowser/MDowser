@@ -12,6 +12,17 @@
 use super::*;
 
 impl MdowserApp {
+    /// The tab that was active when this frame's keys were read, resolved
+    /// AFTER the tab-mutating shortcuts have run. Never panics: the list is
+    /// healed first and a stale index clamps to the last tab. Navigation
+    /// keys (Back/Forward/Reload/Stop) must act on this tab, not on one
+    /// opened/selected by another key in the same frame.
+    fn tab_from_keys(&mut self, index: usize) -> Option<&mut Tab> {
+        self.heal_active();
+        let idx = index.min(self.tabs.len().saturating_sub(1));
+        self.tabs.get_mut(idx)
+    }
+
     /// Browser keyboard shortcuts. `consume_key` prevents the key from being
     /// typed into a focused text field.
     pub(super) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
@@ -257,18 +268,30 @@ impl MdowserApp {
                 }
             }
         }
+        // Navigation keys belong to the tab the keys were read for. Using
+        // `active_tab_mut()` here would act on a tab opened/selected earlier
+        // in this very frame (Ctrl+T/Ctrl+H/Ctrl+1..9), which is the opposite
+        // of the `active_before` rule used by save/find/copy below.
         if want_back {
-            self.active_tab_mut().go_back();
+            if let Some(tab) = self.tab_from_keys(active_before) {
+                tab.go_back();
+            }
         }
         if want_forward {
-            self.active_tab_mut().go_forward();
+            if let Some(tab) = self.tab_from_keys(active_before) {
+                tab.go_forward();
+            }
         }
         if want_reload {
-            self.active_tab_mut().refresh();
+            if let Some(tab) = self.tab_from_keys(active_before) {
+                tab.refresh();
+            }
         }
         if want_stop {
             // Only meaningful while loading (`stop` is a no-op otherwise).
-            self.active_tab_mut().stop();
+            if let Some(tab) = self.tab_from_keys(active_before) {
+                tab.stop();
+            }
         }
         if want_select_all {
             if let Some(tab) = self.tabs.get_mut(active_before) {

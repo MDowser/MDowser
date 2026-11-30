@@ -134,16 +134,23 @@ elif [ -n "$(find "$ROOT/Cargo.lock" -newer "$SOURCES" -print 2>/dev/null | head
     _regen_sources=1
 fi
 if [ "$_regen_sources" = "1" ]; then
+    # `make deps packaging` installs a pinned generator into the user venv
+    # (lib.sh::flatpak_generator_path); CI installs the same script on PATH.
+    _fcg_user="$(flatpak_generator_path)"
     if command -v flatpak-cargo-generator.py >/dev/null 2>&1; then
         flatpak-cargo-generator.py "$ROOT/Cargo.lock" -o "$SOURCES"
     elif command -v flatpak-cargo-generator >/dev/null 2>&1; then
         flatpak-cargo-generator "$ROOT/Cargo.lock" -o "$SOURCES"
+    elif [ -x "$_fcg_user" ]; then
+        "$_fcg_user" "$ROOT/Cargo.lock" -o "$SOURCES"
     else
         echo "ERROR: $SOURCES is missing or stale and flatpak-cargo-generator was not found." >&2
-        echo "  Get it from https://github.com/flatpak/flatpak-builder-tools, then:" >&2
+        echo "  Run 'make deps DEPS=packaging' (installs the pinned generator)," >&2
+        echo "  or get it from https://github.com/flatpak/flatpak-builder-tools and run:" >&2
         echo "    python3 flatpak-cargo-generator.py Cargo.lock -o packaging/flatpak/cargo-sources.json" >&2
         exit 1
     fi
+    unset _fcg_user
     if [ ! -s "$SOURCES" ]; then
         echo "ERROR: flatpak-cargo-generator produced no $SOURCES" >&2
         exit 1

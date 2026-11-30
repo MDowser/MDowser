@@ -354,11 +354,31 @@ fn plain_lines_keep_the_widest_row_width() {
     out.textures_delta.clear();
 }
 
+/// Line offsets split the body into exactly the lines the plain renderer
+/// paints (including the empty trailing line), without rescanning it.
+#[test]
+fn line_offsets_cover_every_rendered_line() {
+    for body in ["", "a", "a\n", "a\n\nbb\nccc"] {
+        let offsets = super::line_offsets(body);
+        assert_eq!(offsets.len(), super::line_count(body), "{body:?}");
+        assert_eq!(offsets[0], 0);
+        for pair in offsets.windows(2) {
+            assert!(pair[0] < pair[1], "{body:?}: offsets must advance");
+        }
+        let lines: Vec<&str> = (0..offsets.len())
+            .map(|i| super::line_at(body, &offsets, i))
+            .collect();
+        let expected: Vec<&str> = body.split('\n').collect();
+        assert_eq!(lines, expected, "{body:?}");
+    }
+}
+
 /// A bare [`super::CachedBlock`] wrapping `body`, for the plain-path tests.
 fn plain_test_block(body: &str) -> super::CachedBlock {
     super::CachedBlock {
         body: body.to_string(),
         line_count: super::line_count(body),
+        line_starts: super::line_offsets(body),
         tokenizable: false,
         lines: std::cell::RefCell::new(None),
         galleys: std::cell::RefCell::new(super::Galleys::default()),

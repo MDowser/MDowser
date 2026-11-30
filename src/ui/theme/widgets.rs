@@ -86,6 +86,19 @@ pub fn tonal_button_sized(
     sized_button(ui, text, size, enabled, (fg, fill, hover, active))
 }
 
+/// Accent fill that keeps WHITE ink at WCAG AA in both themes. The light
+/// accent passes on its own, but the dark accent (`#4493f8`, a light blue)
+/// only reaches ~3.1:1 with white, so dark mode uses a darker shade. Shared
+/// by the primary button and the read-only task-list checkmark: they are the
+/// only two white-on-accent surfaces and must not drift apart.
+pub fn accent_fill_for_white_ink(s: &Scheme, dark: bool) -> egui::Color32 {
+    if dark {
+        shade(s.primary, 0.60)
+    } else {
+        s.primary
+    }
+}
+
 /// Accent-filled button: the ONE emphasized action of a surface (the error
 /// view's "open in your browser" escape hatch). Same geometry contract as
 /// [`tonal_button_sized`]; the fill is the accent tone, never a widget gray.
@@ -99,12 +112,16 @@ pub fn primary_button_sized(ui: &mut egui::Ui, text: &str, size: egui::Vec2) -> 
     let s = scheme_ref(ui);
     let (fill, hover, active) = if ui.visuals().dark_mode {
         (
-            shade(s.primary, 0.60),
+            accent_fill_for_white_ink(s, true),
             shade(s.primary, 0.72),
             shade(s.primary, 0.80),
         )
     } else {
-        (s.primary, shade(s.primary, 0.92), shade(s.primary, 0.85))
+        (
+            accent_fill_for_white_ink(s, false),
+            shade(s.primary, 0.92),
+            shade(s.primary, 0.85),
+        )
     };
     sized_button(
         ui,

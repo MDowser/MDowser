@@ -70,6 +70,22 @@ fn plain(text: &str) -> Frag<'static> {
     }
 }
 
+/// A footnote marker with no definition is inert: it must be announced as a
+/// label, not as a link the user could follow.
+#[test]
+fn inert_footnote_ref_is_not_announced_as_a_link() {
+    let (role, name) = super::fnref_a11y(false, "3");
+    assert!(
+        matches!(role, egui::Role::Label),
+        "an inert marker must not claim to be a link"
+    );
+    assert_eq!(name, "Footnote 3");
+
+    let (role, name) = super::fnref_a11y(true, "3");
+    assert!(matches!(role, egui::Role::Link), "a real ref is a link");
+    assert_eq!(name, "Footnote 3");
+}
+
 /// Renders one inline flow at `width` px and returns the context, the
 /// frame output and the link hitboxes collected by the renderer.
 fn run_flow(

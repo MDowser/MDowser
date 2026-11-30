@@ -234,8 +234,12 @@ Key contracts per area (the module map above names the main module areas):
   1-year ceiling. `no-store` (or `Vary: *`) skips storage and evicts older
   records for that URL; `no-cache` revalidates; a 304 refreshes
   `ETag`/`Last-Modified` and the stored type, while a 304 that now declares a
-  non-Markdown type drops the record and refetches. `Refresh` forces
-  revalidation.
+  non-Markdown type drops the record and refetches. `Refresh` bypasses the
+  fresh cache record and forces a full network re-fetch with
+  `Cache-Control: no-cache`; stored `ETag`/`Last-Modified` validators are NOT
+  sent, so it is not a conditional revalidation. Freshness also requires
+  `stored_at <= now`, so a wall clock moved backwards can only cause an early
+  revalidation, never stale content served as fresh.
 - When no fresh copy can be obtained (transport failure, every route
   rejected, a failed revalidation after the cascade), the stored record is
   served MARKED instead of the error view: `Fetched::stale_copy` drives the
