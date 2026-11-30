@@ -182,6 +182,13 @@ fn display_sanitizer_never_echoes_credentials() {
         sanitize_for_display("ftp://u:p@example.com/x"),
         "ftp://example.com/x"
     );
+    // A newline inside the password must not split the authority: the old
+    // display path cut at the first whitespace and echoed `alice:correct`.
+    assert_eq!(
+        sanitize_for_display("http://alice:correct\nhorse@example.com/x"),
+        "http://example.com/x"
+    );
+    assert_eq!(sanitize_for_display("user:pa ss word@host"), "host");
     // Blocked non-hierarchical scheme: `mailto:` is not a password and
     // stripping it would show a misleading bare domain.
     assert_eq!(sanitize_for_display("mailto:a@b.com"), "mailto:a@b.com");

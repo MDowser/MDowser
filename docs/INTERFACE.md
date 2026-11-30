@@ -103,8 +103,10 @@ Quit), File (New Tab `Cmd+T`, Close Tab `Cmd+W`, Save Page `Cmd+S`), Edit (Copy
 `Cmd+0`), History (Show History `Cmd+Y`), Window (Minimize, Zoom, Bring All to
 Front).
 
-Every item except Check for Updates replays the keyboard's shortcut through one
-handler; Paste reads the clipboard exactly like `Cmd+V`. Check for Updates opens
+Every custom item except Check for Updates replays the keyboard's shortcut
+through one handler; Paste reads the clipboard exactly like `Cmd+V`. The
+standard AppKit items (About, Services, Hide, Quit, Minimize, Zoom, Bring All to
+Front) keep their own system behavior. Check for Updates opens
 the Updates card and starts a check directly (it has no key equivalent). Only
 MDowser's commands appear: automatic window tabbing is opted out at startup
 (`app::menu::disable_automatic_tabbing`, called by `main` before any window
@@ -115,9 +117,10 @@ the in-window rail — and About MDowser carries the app's own icon (the embedde
 ## Toolbar
 
 `src/ui/navbar/mod.rs`: modern layout, no `Go`. Back/forward, reload (5s
-cooldown with a tooltip countdown, a Stop X while loading; it forces cache
-revalidation instead of serving a fresh record, and falls back to the stored
-copy — marked — when the network fails), home (opens the new-tab page;
+cooldown with a tooltip countdown, a Stop X while loading; it bypasses the
+cache record with a `Cache-Control: no-cache` network re-fetch that sends no
+stored validators, and falls back to the stored copy — marked — when the
+network fails), home (opens the new-tab page;
 the page left behind stays on Back), zoom pill and Preferences gear. Circular
 hover fills; every icon is a monochrome vector glyph — muted at rest, easing to
 the accent and growing slightly on hover. A newer release adds a small accent
@@ -464,10 +467,12 @@ out bare `Esc` rows and keyboard reorders.
 | `Ctrl/Cmd+D` | Bookmark the current page (toggle) |
 | `Ctrl/Cmd+,` | Preferences window |
 
-Shortcuts read in the same frame are applied in the table's order, but a close
-always targets the tab that was active when the keys were read: `Ctrl/Cmd+W`
-after `Ctrl+H`/`Cmd+Y` (which opens and activates History) still closes the
-previously active tab, never the just-opened one.
+Shortcuts read in the same frame are applied in the table's order, but a close,
+Find, Save, Select all and whole-page copy always target the tab that was
+active when the keys were read: `Ctrl/Cmd+W` after `Ctrl+H`/`Cmd+Y` (which
+opens and activates History) still closes the previously active tab, and
+`Ctrl/Cmd+F`/`Ctrl/Cmd+S`/`Ctrl/Cmd+A`/`Ctrl/Cmd+C` act on that tab even if
+`Ctrl/Cmd+T`/`Ctrl/Cmd+1..9` activates another one in the same frame.
 
 ## Find in page
 

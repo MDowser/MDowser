@@ -43,7 +43,7 @@ if [ -z "$VER" ]; then
     exit 1
 fi
 
-RPM_VER="$(version_rpm "$VER")"
+RPM_VER="$(package_version "$VER")"
 METAINFO="packaging/linux/dev.mdowser.app.metainfo.xml"
 DESKTOP="packaging/linux/mdowser.desktop"
 MANPAGE="packaging/linux/mdowser.1"

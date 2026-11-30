@@ -48,8 +48,8 @@ Read this before creating or modifying files in this repository.
   - `INTERFACE.md`, `NAVIGATION.md` and `RENDERING.md` for UI, URL and
     document behavior.
 - User-visible changes also need an entry under `## [Unreleased]` in
-  `CHANGELOG.md`, using the Keep a Changelog sections (`Added`, `Changed`,
-  `Fixed`, `Removed`), as required by `docs/CONTRIBUTING.md`.
+  `CHANGELOG.md`, using the Keep a Changelog 1.1.0 sections (`Added`, `Changed`,
+  `Fixed`, `Removed`, `Security`) declared in that file.
 - Stale docs or a missing changelog entry make a change incomplete.
 
 ## Conventions

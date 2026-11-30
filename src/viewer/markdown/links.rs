@@ -11,6 +11,16 @@
 use super::*;
 use crate::ui::icons::Icon;
 
+/// The five GFM alert markers. One list so marker detection, lookahead and
+/// stripping can never disagree about which callouts exist.
+const CALLOUTS: [(&str, &str); 5] = [
+    ("[!NOTE]", "NOTE"),
+    ("[!TIP]", "TIP"),
+    ("[!IMPORTANT]", "IMPORTANT"),
+    ("[!WARNING]", "WARNING"),
+    ("[!CAUTION]", "CAUTION"),
+];
+
 /// Returns the single image fragment when a paragraph holds exactly one
 /// image and nothing else (whitespace-only text is ignored).
 pub(super) fn image_only<'a, 'b>(frags: &'b [Frag<'a>]) -> Option<&'b Frag<'a>> {
@@ -199,13 +209,7 @@ pub(super) fn detect_callout(frags: &[Frag<'_>]) -> Option<&'static str> {
         n -= 1;
     }
     let upper = t[..n].to_ascii_uppercase();
-    for (marker, label) in [
-        ("[!NOTE]", "NOTE"),
-        ("[!TIP]", "TIP"),
-        ("[!IMPORTANT]", "IMPORTANT"),
-        ("[!WARNING]", "WARNING"),
-        ("[!CAUTION]", "CAUTION"),
-    ] {
+    for (marker, label) in CALLOUTS {
         if upper.starts_with(marker) {
             return Some(label);
         }
@@ -223,13 +227,6 @@ pub(super) fn detect_callout_ahead(
     mut i: usize,
 ) -> Option<&'static str> {
     let end = i.saturating_add(64).min(events.len());
-    const MARKERS: [(&str, &str); 5] = [
-        ("[!NOTE]", "NOTE"),
-        ("[!TIP]", "TIP"),
-        ("[!IMPORTANT]", "IMPORTANT"),
-        ("[!WARNING]", "WARNING"),
-        ("[!CAUTION]", "CAUTION"),
-    ];
     let mut probe = String::new();
     while i < end {
         match &events[i] {
@@ -249,7 +246,7 @@ pub(super) fn detect_callout_ahead(
                 // The byte cap splitting `t` mid-character means no marker.
                 probe.push_str(t.get(..cut)?);
                 let upper = probe.trim_start().to_ascii_uppercase();
-                for (marker, label) in MARKERS {
+                for (marker, label) in CALLOUTS {
                     if upper.starts_with(marker) {
                         return Some(label);
                     }
@@ -289,15 +286,7 @@ pub(super) fn strip_callout<'a>(frags: &[Frag<'a>]) -> Vec<Frag<'a>> {
         if let Some(pos) = trimmed.find(']') {
             let marker = &trimmed[..=pos];
             let upper = marker.to_ascii_uppercase();
-            if [
-                "[!NOTE]",
-                "[!TIP]",
-                "[!IMPORTANT]",
-                "[!WARNING]",
-                "[!CAUTION]",
-            ]
-            .contains(&upper.as_str())
-            {
+            if CALLOUTS.iter().any(|(marker, _)| *marker == upper.as_str()) {
                 let cut = f.text.len() - trimmed.len() + pos + 1;
                 let rest = f.text[cut..].trim_start_matches([' ', '\n']).to_string();
                 f.text = rest.into();

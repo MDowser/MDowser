@@ -474,6 +474,15 @@ pub(crate) fn atomic_write(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<(
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
+    // TOCTOU close: `Delete all data` can call `suppress_writes` AFTER the
+    // entry check above but before this rename (a bounded writer drain may
+    // time out). Recheck at the last possible point — after all slow I/O —
+    // and discard the temp file, so an in-flight writer cannot recreate the
+    // store directory or its ciphertext behind the wipe.
+    if WRITES_SUPPRESSED.load(Ordering::SeqCst) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(io::Error::other("store writes suppressed"));
+    }
     // Replace the destination in ONE atomic rename. On every supported
     // platform `std::fs::rename` replaces an existing target (`rename(2)`,
     // Windows `MoveFileExW` with replace / `FileRenameInfoEx`), so a crash

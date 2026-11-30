@@ -122,40 +122,31 @@ pub fn ensure(manifest_dir: &Path, out_dir: &Path) {
     let previous = fs::read_to_string(&stamp_path)
         .ok()
         .and_then(|text| Stamp::parse(&text));
-    let mut cached_hash = None;
+    // The CONTENT hash is authoritative. Reading 45 MB takes milliseconds;
+    // a ~90 s recompression does not. Old code trusted (size, mtime) alone
+    // and shipped stale blobs when a font was replaced with identical stats
+    // (`cp -p`, coarse filesystem timestamps) — so always hash before any
+    // fast path returns.
+    let hash = content_hash(manifest_dir);
     if let Some(previous) = &previous {
-        // FAST PATH: generator + input size/mtime unchanged and every output
-        // on disk. The old code hashed 45 MB of font bytes on EVERY build
-        // (`stamp_hash` ran before reading the stamp), so a warm build paid
-        // that read for nothing.
-        if previous.source_hash == source_hash
-            && previous.stats == stats
-            && all_outputs_present(out_dir)
-        {
-            return;
-        }
-        // A statistical change alone (`touch`, an mtime-only restore): the
-        // content hash decides, so it never pays a ~90 s recompression for
-        // identical bytes.
-        let hash = *cached_hash.get_or_insert_with(|| content_hash(manifest_dir));
-        // The generator's own source is part of the contract too: a change to
+        // The generator's source is part of the contract too: a change to
         // QUALITY, LGWIN, INPUTS or the encoder logic must recompress even
-        // when the raw font bytes are byte-identical (the stats-only fast
-        // path above already covers the unchanged-source case). Without this
-        // check the stamp is rewritten as current while the old `.br` blobs
-        // stay on disk, so a warm target directory ships stale fonts.
+        // when the raw font bytes are byte-identical.
         if previous.source_hash == source_hash
             && previous.content_hash == hash
             && all_outputs_present(out_dir)
         {
-            write_stamp(&stamp_path, hash, source_hash, &stats);
+            // A `touch` or an mtime-only restore changes `stats` but not the
+            // bytes: refresh the stamp instead of paying for recompression.
+            if previous.stats != stats {
+                write_stamp(&stamp_path, hash, source_hash, &stats);
+            }
             return;
         }
     }
     if let Err(e) = generate(manifest_dir, out_dir) {
         panic!("mdowser build: cannot compress embedded fonts: {e}");
     }
-    let hash = cached_hash.unwrap_or_else(|| content_hash(manifest_dir));
     write_stamp(&stamp_path, hash, source_hash, &stats);
 }
 
@@ -167,29 +158,9 @@ fn write_stamp(stamp: &Path, content_hash: u64, source_hash: u64, stats: &[Input
         stats: stats.to_vec(),
     }
     .render();
-    if let Err(e) = write_atomic(stamp, rendered.as_bytes()) {
+    if let Err(e) = crate::atomic::write_atomic(stamp, rendered.as_bytes()) {
         panic!("mdowser build: cannot write gen-fonts.stamp: {e}");
     }
-}
-
-/// Writes `bytes` through a sibling temp file and a rename. The stamp's fast
-/// path only proves that an output EXISTS, so a plain `fs::write` interrupted
-/// by a full disk or a killed build could leave a truncated blob that every
-/// later warm build trusted. Renaming a complete temp file makes each output
-/// either the old blob or the new one, never a partial write.
-///
-/// The temp name carries this build's PID (as in `gen_icons`): two cargo
-/// invocations can share `OUT_DIR`, and a fixed `<dest>.tmp` let one rename
-/// the other's partially written file into place.
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("font");
-    let tmp = path.with_file_name(format!(".{name}.tmp.{}", std::process::id()));
-    fs::write(&tmp, bytes)?;
-    if let Err(e) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(e);
-    }
-    Ok(())
 }
 
 /// Current `(size, mtime)` of every input (missing inputs yield a stat no
@@ -277,7 +248,7 @@ fn generate(manifest_dir: &Path, out_dir: &Path) -> Result<(), String> {
                 back.len()
             ));
         }
-        write_atomic(&out_dir.join(output_name(name)), &compressed)
+        crate::atomic::write_atomic(&out_dir.join(output_name(name)), &compressed)
             .map_err(|e| format!("write {}: {e}", output_name(name)))?;
         meta.push_str(&format!(
             "/// Uncompressed length of `{name}` (build-generated).\n\
@@ -285,7 +256,7 @@ fn generate(manifest_dir: &Path, out_dir: &Path) -> Result<(), String> {
             src.len()
         ));
     }
-    write_atomic(&out_dir.join("font_meta.rs"), meta.as_bytes())
+    crate::atomic::write_atomic(&out_dir.join("font_meta.rs"), meta.as_bytes())
         .map_err(|e| format!("write font_meta.rs: {e}"))
 }
 

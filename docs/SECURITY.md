@@ -212,9 +212,9 @@ minimal.
   cancellations are never retried. A response declaring BOTH an image and a
   concrete non-image Content-Type is rejected; a process-wide
   texture-budget refusal is retried after a short backoff, bounded by the same
-   `MAX_IMAGE_BUDGET_RETRIES` counter as a saturated global image-job slot; a
-   transient network retry keeps the original wall-clock deadline instead of
-   re-arming it.
+  `MAX_IMAGE_BUDGET_RETRIES` counter as a saturated global image-job slot; a
+  transient network retry keeps the original wall-clock deadline instead of
+  re-arming it.
 
 ### SVG
 
@@ -463,10 +463,15 @@ card and the bookmark/history stores.
   `https://user:pa://ss@host`). It tries every authority spelling left to
   right, so a `://` inside the password is not mistaken for a second
   authority and stripped only at its tail. A schemeless password split by
-  raw whitespace (`user:pa ss@host`) is redacted too: the `@` is not in the
-  first token, so no later pass could recover the credential boundary. The
-  plain schemeless `user:pass@host` spelling (no whitespace) remains with the
-  display sanitizer below, where the host:port shape is decided.
+  raw whitespace (`user:pa ss@host`, or three or more tokens such as
+  `user:pa ss word@host`) is redacted too: the `@` is not in the first token,
+  so no later pass could recover the credential boundary. The bounded scan
+  follows consecutive password tokens only when the address starts the line
+  or follows a `label:` prefix, so prose such as `foo:bar and john@example.com`
+  stays intact. A newline inside a password (`http://user:secret\nmore@host`)
+  is whitespace too and is redacted through the `@`. The plain schemeless
+  `user:pass@host` spelling (no whitespace) remains with the display sanitizer
+  below, where the host:port shape is decided.
 - The display echo is bounded at the first ASCII-whitespace character (one
   address token: a second-line paste cannot ride along), and a
   host-port-shaped token (`nas:5000/x@y`) is kept verbatim only when it parses

@@ -202,10 +202,16 @@ fn fit_label(
     color: egui::Color32,
     max_w: f32,
 ) -> (bool, std::sync::Arc<egui::Galley>) {
-    let shown =
-        crate::util::truncate_chars(text, crate::config::MAX_COMPONENT_LABEL_CHARS).into_owned();
+    let shown = crate::util::truncate_chars(text, crate::config::MAX_COMPONENT_LABEL_CHARS);
+    // `truncate_chars` returns `Cow::Owned` only when it actually elided. A
+    // byte-length comparison misses non-ASCII labels: replacing `é` (2 bytes)
+    // with `…` (3 bytes) is not shorter, so the hover tooltip disappeared for
+    // exactly the labels that needed it.
+    let elided = matches!(shown, std::borrow::Cow::Owned(_));
     let shown_chars = shown.chars().count().max(1);
-    let mut galley = ui.painter().layout_no_wrap(shown, font.clone(), color);
+    let mut galley = ui
+        .painter()
+        .layout_no_wrap(shown.into_owned(), font.clone(), color);
     if galley.size().x > max_w {
         let per_char = (galley.size().x / shown_chars as f32).max(1.0);
         let cap = (max_w / per_char).floor().max(1.0) as usize;
@@ -213,7 +219,7 @@ fn fit_label(
         galley = ui.painter().layout_no_wrap(shown, font, color);
         return (true, galley);
     }
-    (galley.text().len() < text.len(), galley)
+    (elided, galley)
 }
 
 /// One tab label: text centered in a fixed-size cell. Returns the cell rect,
@@ -570,7 +576,9 @@ fn render_steps(ui: &mut egui::Ui, events: &[Event<'static>], i: &mut usize, ctx
                         title,
                         crate::config::MAX_COMPONENT_LABEL_CHARS,
                     );
-                    let truncated = shown.len() < title.len();
+                    // Same byte-vs-char trap as the tab labels: a 3-byte
+                    // ellipsis can replace a shorter multibyte label.
+                    let truncated = matches!(shown, std::borrow::Cow::Owned(_));
                     let label = ui.label(theme::strong(egui::RichText::new(shown.into_owned())));
                     if truncated {
                         crate::ui::hover_tooltip(label, title.as_str());

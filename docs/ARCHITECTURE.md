@@ -498,8 +498,8 @@ Key contracts per area (the module map above names the main module areas):
   `texture_for_url`, which derives the origin key from the URL string so a
   settled tile costs no `Url::parse`), else the title's first letter on a stable
   palette color (stored index, else a hash of the URL).
-- The name lays out to at most two centered rows, elided with `…` by the layout
-  the galley is memoized per
+- The name lays out to at most two centered rows, elided with `…` by the
+  layout; the galley is memoized per
   URL (invalidated by the store `generation`, the theme and the tile width), so
   a settled Home grid builds no `String`/`LayoutJob` per tile per frame. The
   floating scrollbar stays hidden until the rows exceed
@@ -1334,8 +1334,10 @@ is [`INTERFACE.md#keyboard-shortcuts`](INTERFACE.md#keyboard-shortcuts).
 
 ## Performance
 
-- A reused global HTTP client (TLS/HTTP2 pool, no proxy/cookies; only state is
-  the encrypted disk cache plus the visible tab). Transparent
+- A reused global HTTP client (TLS/HTTP2 pool, no proxy/cookies; response
+  bodies persist only in the encrypted disk cache, while the notification-only
+  update check persists its timestamp/latest version in encrypted settings).
+  Transparent
   `gzip`/`brotli`/`deflate` decompression shrinks Markdown and error bodies; the
   anti-abuse caps run on the decompressed stream.
 - One background thread per navigation polls a shared long-lived multi-thread

@@ -6,7 +6,7 @@
 
 # check-dist.sh: release gate for the packaged artifacts in dist/.
 #
-# Usage: ./scripts/check-dist.sh [--require] [--allow-mixed] [--final] [--expect-all] [dist-dir]
+# Usage: ./scripts/check-dist.sh [--require] [--allow-mixed] [--check-marker] [--final] [--expect-all] [dist-dir]
 #        (= `make check-dist`, which uses --require --final)
 #
 #   --require      fail (exit 2) when the inspector cannot run (no python3 or
@@ -17,6 +17,9 @@
 #                  intentionally leave artifacts from an earlier version in
 #                  dist/. Skip the version and update-marker comparisons; the
 #                  privacy scan and checksum verification still run.
+#   --check-marker validate latest.txt even with --allow-mixed: an additive
+#                  build may keep old artifacts, but a finished dist/ must
+#                  never advertise another version to the update checker.
 #   --final        require the finished release metadata: a SHA256SUMS.txt that
 #                  covers every artifact, and latest.txt for a stable version
 #                  (or no latest.txt for a pre-release). Implies --require and
@@ -50,8 +53,9 @@
 #      must cover EVERY artifact, and --final requires the file itself;
 #    - latest.txt contains exactly the stable version plus one newline when a
 #      stable version is being checked, and is absent for a pre-release. A
-#      present but wrong marker is always a failure; a missing one is allowed
-#      before build-dist writes it, and required with --final.
+#      present but wrong marker is always a failure (also with --allow-mixed
+#      --check-marker); a missing one is allowed before build-dist writes it,
+#      and required with --final.
 #
 # Only REGULAR, non-hidden files are release artifacts. Finder/editor
 # droppings (`.DS_Store`) are ignored; a hidden symlink or a hidden leftover
@@ -66,17 +70,20 @@ set -u
 
 REQUIRE=0
 ALLOW_MIXED=0
+CHECK_MARKER=0
 FINAL=0
 EXPECT_ALL=0
 DIST_ARG=""
 
 usage() {
     cat <<'EOF'
-Usage: ./scripts/check-dist.sh [--require] [--allow-mixed] [--final] [--expect-all] [dist-dir]
+Usage: ./scripts/check-dist.sh [--require] [--allow-mixed] [--check-marker] [--final] [--expect-all] [dist-dir]
 
   --require      fail when the gate cannot run (no python3, no dist/)
-  --allow-mixed  allow other versions in an additive dist/ (skip version and
-                 update-marker comparisons; privacy/checksum checks still run)
+  --allow-mixed  allow other versions in an additive dist/ (skip version
+                 comparisons; privacy/checksum checks still run)
+  --check-marker validate latest.txt even with --allow-mixed (a finished
+                 dist/ must never advertise another version)
   --final        require complete SHA256SUMS.txt/latest.txt metadata
                  (implies --require; cannot be combined with --allow-mixed)
   --expect-all   require every advertised target of this version before a
@@ -88,6 +95,7 @@ for arg in "$@"; do
     case "$arg" in
         --require) REQUIRE=1 ;;
         --allow-mixed) ALLOW_MIXED=1 ;;
+        --check-marker) CHECK_MARKER=1 ;;
         --final) FINAL=1 ;;
         --expect-all) EXPECT_ALL=1 ;;
         -h|--help)
@@ -149,8 +157,8 @@ if [ -f "$ROOT/Cargo.toml" ]; then
     . "$ROOT/scripts/packaging.sh"
     VER="$(app_version)"
     if [ -n "$VER" ]; then
-        DEB_VER="$(version_deb "$VER")"
-        RPM_VER="$(version_rpm "$VER")"
+        DEB_VER="$(package_version "$VER")"
+        RPM_VER="$(package_version "$VER")"
     fi
 fi
 if [ "$ALLOW_MIXED" -eq 0 ] && [ -z "$VER" ]; then
@@ -169,7 +177,8 @@ case "$VER" in
 esac
 
 exec python3 - "$DIST" "$REQUIRE" "$ALLOW_MIXED" "$FINAL" \
-    "$VER" "$DEB_VER" "$RPM_VER" "$PRE_RELEASE" "$EXPECT_ALL" <<'PY'
+    "$VER" "$DEB_VER" "$RPM_VER" "$PRE_RELEASE" "$EXPECT_ALL" \
+    "$CHECK_MARKER" <<'PY'
 import hashlib
 import io
 import os
@@ -189,6 +198,7 @@ deb_ver = sys.argv[6]
 rpm_ver = sys.argv[7]
 pre_release = sys.argv[8] == "1"
 expect_all = sys.argv[9] == "1"
+check_marker = sys.argv[10] == "1"
 
 problems = []
 scanned = 0
@@ -472,9 +482,11 @@ def check_checksums(artifacts):
 def check_latest():
     path = os.path.join(dist, "latest.txt")
     exists = os.path.isfile(path) and not os.path.islink(path)
-    if allow_mixed:
-        # An additive dist/ may still hold other versions, so a marker naming
-        # this run's version cannot be compared against the mixed set.
+    if allow_mixed and not check_marker:
+        # An additive dist/ may still hold other versions, so the pre-write
+        # gate cannot compare the marker against the mixed set. The FINAL gate
+        # of a single-group build passes --check-marker: old artifacts are
+        # fine, an update marker pointing at another version is not.
         return
     if pre_release:
         if exists:

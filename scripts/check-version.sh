@@ -42,7 +42,7 @@ fail() {
 
 # Numeric major.minor only (a pre-release suffix stays on the full version).
 BASE_VER="$(version_base "$VER")"
-RPM_PKG_VER="$(version_rpm "$VER")"
+RPM_PKG_VER="$(package_version "$VER")"
 MINOR="$(printf '%s' "$BASE_VER" | cut -d. -f1-2)"
 
 METAINFO="packaging/linux/dev.mdowser.app.metainfo.xml"

@@ -38,6 +38,8 @@
 //! - Never fails the build: without a resource compiler the executable is
 //!   built without an embedded icon and a `cargo:warning` explains why.
 
+#[path = "build_support/atomic.rs"]
+mod atomic;
 #[path = "build_support/gen_fonts.rs"]
 mod gen_fonts;
 #[path = "build_support/gen_icons.rs"]
@@ -58,6 +60,7 @@ fn main() {
     // the committed files exist and `assets/icon.svg` did not change.
     println!("cargo:rerun-if-changed=assets/icon.svg");
     println!("cargo:rerun-if-changed=build_support/gen_icons.rs");
+    println!("cargo:rerun-if-changed=build_support/atomic.rs");
     gen_icons::ensure(manifest, &out);
     for name in gen_icons::OUTPUT_NAMES {
         println!("cargo:rerun-if-changed=assets/icons/{name}");

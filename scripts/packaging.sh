@@ -31,19 +31,12 @@ version_base() {
     printf '%s' "$1" | sed 's/[-+].*$//'
 }
 
-# Debian version: `-` is dpkg's revision separator, so a semver pre-release
-# (`0.7.0-alpha.1`) becomes `0.7.0~alpha.1`. `~` also sorts BEFORE the final
-# `0.7.0` release, which is what a pre-release must do; a literal `-` would
-# sort after it. Semver `+build` metadata does not participate in precedence,
-# so it is dropped instead of changing the package order.
-version_deb() {
-    printf '%s' "$1" | sed -e 's/+.*$//' -e 's/-/~/g'
-}
-
-# RPM version: the `Version:` tag rejects `-` outright. `~` is RPM's own
-# pre-release marker (sorts first); `+build` metadata is dropped for the same
-# precedence reason as in `version_deb`.
-version_rpm() {
+# Package version normalization, shared by Debian and RPM: both reject `-` in
+# the version tag (`dpkg` treats it as the revision separator, RPM outright)
+# and both sort `~` BEFORE the final release — exactly what a SemVer
+# pre-release needs. SemVer `+build` metadata does not affect precedence, so
+# it is dropped instead of changing the package order.
+package_version() {
     printf '%s' "$1" | sed -e 's/+.*$//' -e 's/-/~/g'
 }
 

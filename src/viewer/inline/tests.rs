@@ -564,3 +564,19 @@ fn code_pill_hugs_the_glyphs_and_keeps_the_body_baseline() {
     );
     out.textures_delta.clear();
 }
+
+/// A find/selection wash over a color emoji spans the body row (so the band
+/// stays continuous with the neighboring text) without widening the advance
+/// the emoji occupies. A texture taller than a row is never clipped.
+#[test]
+fn emoji_wash_covers_the_row_without_changing_the_advance() {
+    let row = crate::ui::theme::BODY_LINE_HEIGHT;
+    let art = egui::Rect::from_min_size(egui::pos2(10.0, 5.0), egui::vec2(18.0, 14.0));
+    let wash = super::emoji_wash_rect(art, row);
+    assert_eq!(wash.width(), art.width());
+    assert_eq!(wash.height(), row);
+    assert_eq!(wash.center(), art.center());
+
+    let tall = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(18.0, 40.0));
+    assert_eq!(super::emoji_wash_rect(tall, row).height(), 40.0);
+}

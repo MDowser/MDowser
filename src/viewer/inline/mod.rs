@@ -258,7 +258,7 @@ pub(crate) fn render_emoji_text(
                         // the band.
                         let (rect, _) = ui.allocate_exact_size(art, egui::Sense::hover());
                         ui.painter().rect_filled(
-                            rect,
+                            emoji_wash_rect(rect, crate::ui::theme::BODY_LINE_HEIGHT),
                             egui::CornerRadius::same(crate::ui::theme::radius::SMALL),
                             bg,
                         );
@@ -280,6 +280,18 @@ pub(crate) fn render_emoji_text(
     });
     Some(bounds.unwrap_or(egui::Rect::NOTHING))
 }
+/// Find/selection wash for a color emoji: the surrounding text paints its
+/// background over the whole body row, so an image painted only over its
+/// (shorter) texture box would leave a visible notch in the band. Keep the
+/// horizontal advance untouched so layouts stay identical with/without a
+/// wash, and only grow the painted rect vertically around its center.
+fn emoji_wash_rect(art: egui::Rect, row_height: f32) -> egui::Rect {
+    egui::Rect::from_center_size(
+        art.center(),
+        egui::vec2(art.width(), row_height.max(art.height())),
+    )
+}
+
 /// Precise find split for a plain fragment (no link/code, LTR).
 ///
 /// The fragment is painted as ONE galley whose washes are RECTANGLES painted

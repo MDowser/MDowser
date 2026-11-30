@@ -366,7 +366,13 @@ jobs:
           curl --proto '=https' --tlsv1.2 -fsSL "$base/rustup-init.sha256" -o "$d/rustup-init.sha256"
           (cd "$d" && sha256sum -c rustup-init.sha256)
           chmod +x "$d/rustup-init"
-          "$d/rustup-init" -y --profile minimal --default-toolchain 1.99
+          # Read the channel from rust-toolchain.toml, the single source of
+          # truth for every other job and for local builds; a literal here
+          # would silently build the RPM with a different compiler after a
+          # toolchain bump.
+          CHANNEL="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' rust-toolchain.toml | head -1)"
+          test -n "$CHANNEL"
+          "$d/rustup-init" -y --profile minimal --default-toolchain "$CHANNEL"
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Build RPM from source
         run: |
@@ -485,29 +491,9 @@ jobs:
       - name: Privacy gate over the merged set + single SHA256SUMS.txt
         run: |
           set -eu
-          cd dist
-          # The merged set must contain EVERY advertised target: an upload
-          # that silently produced nothing (or an artifact-name change) would
-          # otherwise publish a release with a gap while the checksums still
-          # look complete.
-          require_artifact() {
-            label="$1"; pattern="$2"
-            for candidate in $pattern; do
-              if [ -s "$candidate" ]; then return 0; fi
-            done
-            echo "ERROR: missing $label ($pattern)" >&2
-            exit 1
-          }
-          require_artifact "macOS universal .app.zip" "MDowser-*-macos-universal.app.zip"
-          require_artifact "Linux x86_64 .tar.gz" "mdowser-*-linux-x86_64.tar.gz"
-          require_artifact "Linux arm64 .tar.gz" "mdowser-*-linux-aarch64.tar.gz"
-          require_artifact "Debian amd64 .deb" "mdowser_*_amd64.deb"
-          require_artifact "Debian arm64 .deb" "mdowser_*_arm64.deb"
-          require_artifact "Windows x86_64 .zip" "mdowser-*-windows-x86_64.zip"
-          require_artifact "Windows arm64 .zip" "mdowser-*-windows-aarch64.zip"
-          require_artifact "RPM" "mdowser-*.rpm"
-          require_artifact "Flatpak bundle" "mdowser-*.flatpak"
-          cd ..
+          # The target list lives ONLY in check-dist.sh --expect-all (used by
+          # the final gate below and by manual uploads). Repeating it here as
+          # shell globs let the two lists drift and could bless a partial set.
           rm -f dist/SHA256SUMS.txt
           ./scripts/check-dist.sh --require dist
           # `latest.txt` is update metadata, not a downloadable build: the
@@ -536,14 +522,15 @@ jobs:
               test "$(cat dist/latest.txt)" = "$VER"
               ;;
           esac
-      - name: Final release gate (version, checksums, marker, privacy)
+      - name: Final release gate (version, checksums, marker, privacy, targets)
         run: |
           set -eu
-          # The publish job is the last place a stale mixed set or an
-          # incomplete SHA256SUMS.txt could still reach users: prove the
-          # finished metadata and every artifact before creating/uploading the
-          # draft (--final implies --require).
-          ./scripts/check-dist.sh --require --final dist
+          # The publish job is the last place a stale mixed set, an incomplete
+          # SHA256SUMS.txt or a missing target could still reach users: prove
+          # the finished metadata and every advertised artifact before
+          # creating/uploading the draft. --final implies --require;
+          # --expect-all is the single source of truth for the target list.
+          ./scripts/check-dist.sh --require --final --expect-all dist
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -570,7 +557,7 @@ jobs:
           **Disclaimer:** Binaries are built in CI and some targets are cross-compiled; they may not work correctly on every platform. You can try [building from source](https://github.com/MDowser/MDowser/blob/main/docs/BUILDING.md). This software is provided as-is, with no guarantees or warranties of any kind, including stability, compatibility, reliability, or security. Use at your own risk.
           EOF
           # Debian and RPM filenames use `~` for a semver pre-release (see
-          # version_deb/version_rpm in scripts/packaging.sh); the other formats
+          # package_version in scripts/packaging.sh); the other formats
           # keep the full tag version.
           VER="${GITHUB_REF_NAME#v}"
           DEB_VERSION="$(printf '%s' "$VER" | sed -e 's/+.*$//' -e 's/-/~/g')"

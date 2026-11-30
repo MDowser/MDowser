@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `check-dist.sh --check-marker` validates `latest.txt` in additive
+  single-group builds without rejecting their older artifacts, so a finished
+  `dist/` can never advertise another version. The CI publish gate now calls
+  `check-dist.sh --require --final --expect-all` instead of reimplementing the
+  target list with shell globs. (`scripts/check-dist.sh`,
+  `scripts/build-dist.sh`, `.github/workflows/release.yml`,
+  `docs/BUILDING.md`.)
 - Code highlighting now covers PHP, Ruby, Swift, Kotlin, Lua, Dart, CSS,
   PowerShell, Zig, Nix, Haskell, Dockerfile, Makefile, Scala, Elixir and R
   alongside the existing languages. Fenced blocks written as `{.rust}` or
@@ -37,6 +44,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- All shipped `.tar.gz` files (release tarballs and both `.deb` payloads) are
+  now reproducible: member mtimes are normalized to `SOURCE_DATE_EPOCH` and
+  gzip is called with `-n`, so repacking the same commit yields the same
+  bytes and `SHA256SUMS.txt` can be regenerated. Portable across GNU tar and
+  macOS bsdtar (no `--mtime`). (`scripts/build-dist.sh`.)
+- The toolchain channel is now read from `rust-toolchain.toml` by the RPM CI
+  job and the Windows bootstrap too, instead of a second literal `1.99`;
+  Debian/RPM version normalization lives in one `package_version` helper.
+  The two build generators share one atomic-write implementation and the
+  callout marker list has one definition. Unused PowerShell `WingetArgs`
+  plumbing was removed. (`windows.ps1`, `.github/workflows/release.yml`,
+  `scripts/packaging.sh`, `build_support/`, `src/viewer/markdown/links.rs`.)
+- The font stamp no longer trusts `(size, mtime)` alone: the authoritative
+  content hash is computed before every fast path, so a font replaced with
+  identical stats cannot ship stale Brotli blobs after a warm build.
+  (`build_support/gen_fonts.rs`.)
+- Documentation now matches the code again: menu items, Refresh semantics,
+  same-frame shortcuts, the HTTP client's persisted state, the bookmark
+  galley sentence, the CI `verify`/final-gate rows and the changelog section
+  rules. (`AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/BUILDING.md`,
+  `docs/INTERFACE.md`, `docs/SECURITY.md`.)
 - Distributable builds now emit the more specific `--remap-path-prefix` first (`$HOME/.cargo` before `$HOME`, and the sandbox cargo directory before its parent). rustc matches remaps on a first-hit basis, so the shorter prefix used to absorb dependency paths into `/build/.cargo` and the documented `/cargo` target never applied. `scripts/lib.sh` also no longer emits a leading, empty flag when `HOME` is unset but `USERPROFILE` is set. (`scripts/lib.sh`, `packaging/rpm/mdowser.spec`, `windows.ps1`, `packaging/flatpak/dev.mdowser.app.yaml`, `docs/BUILDING.md`.)
 - The `mdowser(1)` man page is dated November 2026, matching the current release instead of the October date it inherited. (`packaging/linux/mdowser.1`.)
 - Toolchain resolution without `rustup` on `PATH` now honours the channel pinned in `rust-toolchain.toml` instead of taking the first `stable-*` directory, which could select cargo 1.98 for a crate requiring 1.99. `cargo-zigbuild` is pinned to 0.24.1 with `--locked`, release artifacts are retained for 7 days instead of 1, and the Windows build remaps `CARGO_HOME`/`HOME` as well as `USERPROFILE`. (`Makefile`, `scripts/lib.sh`, `scripts/deps.sh`, `scripts/build-dist.sh`, `windows.ps1`, `.github/workflows/release.yml`, `docs/BUILDING.md`.)
@@ -45,6 +73,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Tabs, accordions and steps with non-ASCII labels show their hover tooltip
+  again when elided: the old byte-length comparison missed that a 3-byte
+  ellipsis can replace a shorter multibyte label. Find/Select-all washes over
+  color emoji now span the full text row instead of leaving a notch around
+  the texture. (`src/viewer/markdown/components.rs`, `src/viewer/inline/`.)
 - A warm target directory no longer ships font blobs compressed by an OLD generator: the stamp's content-only fast path now also requires the generator source hash to match, so changing the Brotli quality, window, input list or encoder logic recompresses the embedded faces instead of rewriting the stamp over stale `.br` files. (`build_support/gen_fonts.rs`.)
 - A `Pragma: no-cache` beyond the first eight values (or inside an over-long value) can no longer be missed and let a response be stored and later served as fresh: `Pragma` now participates in both fail-closed partial-view checks. The header capture is also testable directly from a `HeaderMap`, with regression tests for all three spellings. (`src/protocol/client/get.rs`, `src/protocol/client/tests.rs`, `docs/SECURITY.md`.)
 - `XDG_DOWNLOAD_DIR="$HOME/../../tmp"` no longer passes the absolute-path check: a value containing `..` is ignored, so Save page cannot be aimed outside the user's home tree by a malformed `user-dirs.dirs`. (`src/app/save.rs`, `docs/SECURITY.md`.)
@@ -99,8 +132,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   restore in the same frame. (`src/app/shortcuts.rs`, `src/app/mod.rs`.)
 - Log redaction no longer collapses ordinary diagnostics that mention both a
   colon and an unrelated email (`Error: see foo:bar and john@example.com`
-  used to become `example.com`); a split password must have its `@` in the
-  immediately following token. (`src/util.rs`.)
+  used to become `example.com`); the bounded multi-token scan only follows
+  consecutive password tokens when the address starts the line or follows a
+  `label:` prefix. (`src/util.rs`, `docs/SECURITY.md`.)
 - A startup cache sweep no longer deletes the live clear-staging directory of
   another MDowser instance, which used to leave that instance's clear half
   done. Font generation also uses a PID-scoped temp file, so two builds
@@ -112,6 +146,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   timeout. `skip_block` also checks its index before reading it.
   (`src/media/cache/mod.rs`, `src/viewer/markdown/budget.rs`,
   `docs/SECURITY.md`.)
+
+### Security
+
+- Credentials can no longer leak through error text when a pasted password is
+  split across three or more tokens (`user:pa ss word@host`) or across a
+  newline (`http://alice:correct\nhorse@example.com/x`): the bounded scan
+  follows consecutive password tokens from an anchored address and treats a
+  newline as whitespace. Ordinary prose with an unrelated email is still
+  echoed verbatim. Regression tests cover spaces, tabs, `mailto:` and the
+  newline form. (`src/util.rs`, `src/protocol/client/tests.rs`,
+  `docs/SECURITY.md`.)
+- "Delete all data" can no longer be undone by a store writer already in
+  flight: `atomic_write` rechecks the write-suppression flag immediately
+  before its rename and discards the temp file, closing the TOCTOU window
+  after a bounded drain timeout. (`src/settings/platform.rs`,
+  `src/app/mod.rs`.)
+- Favicon probes now clear their retry counter on EVERY terminal outcome,
+  including a timed-out probe, so a failed origin cannot leave stale backoff
+  state behind. (`src/media/favicon.rs`.)
 
 ## [0.7.4] - 2026-11-18
 
@@ -260,7 +313,6 @@ credential-redaction hardening and release packaging fixes.
 - The man page no longer says "every word beginning with a hyphen is ignored"
   (which contradicted `-h`/`-V`/`--help`/`--version`) and drops a redundant
   single-instance sentence. (`packaging/linux/mdowser.1`.)
-
 - A block whose text exactly filled the per-block render cap no longer kept
   one extra character from the next fragment (`remaining.max(1)`), so the
   documented cap now holds exactly. The bounded `[truncated]` notice marks the

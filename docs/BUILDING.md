@@ -22,7 +22,8 @@ contract.
   Windows on ARM) need no NASM.
 - No `PATH` setup: the `Makefile` and `scripts/lib.sh` resolve the toolchain
   from `$HOME`-relative locations (`~/.cargo/env`, `~/.cargo/bin`,
-  `rustup which cargo`, `brew --prefix`, the toolchain glob) and keep cargo's
+  `rustup which cargo`, `brew --prefix`, the channel pinned in
+  `rust-toolchain.toml` before any other toolchain glob) and keep cargo's
   own directory on `PATH` for its sibling `rustc`. Nothing machine-specific is
   committed. Without `make`, run `export PATH="$HOME/.cargo/bin:$PATH"`.
 - Crates are downloaded from crates.io into `~/.cargo/registry`, outside the
@@ -475,7 +476,8 @@ publishing job re-runs `scripts/check-dist.sh` over the merged build set,
 writes the single `SHA256SUMS.txt` (the marker is metadata and is not listed
 there), refreshes `latest.txt` (bare `X.Y.Z`, no `v`) for the
 notification-only in-app update check, and runs a final
-`check-dist.sh --require --final` before creating or uploading the draft.
+`check-dist.sh --require --final --expect-all` before creating or uploading the
+draft, so a missing advertised target fails the release too.
 A new release is created as a DRAFT, every asset is
 uploaded, and only then is it published, so a new marker can never be visible
 before the binaries it names; a re-run of an already published release updates
@@ -483,7 +485,7 @@ its assets in place.
 
 | Job | Runner | Builds |
 | --- | --- | --- |
-| `verify` | ubuntu-24.04 | `scripts/build-test.sh` (sh syntax, version, fmt, clippy, tests, doc, debug) + pinned `cargo audit`/`cargo deny check`; every build job needs it |
+| `verify` | ubuntu-24.04 | `scripts/build-test.sh` (sh syntax, version, fmt, clippy, tests, doc, debug) + `make validate` (desktop/AppStream/man/RPM/Flatpak) + pinned `cargo audit`/`cargo deny check`; every build job needs it |
 | `linux-x64` | ubuntu-22.04 | Linux x86_64 `.tar.gz` + `.deb`, Windows x86_64 `.zip` (mingw cross) |
 | `linux-arm64` | ubuntu-22.04-arm | Linux arm64 `.tar.gz` + `.deb` |
 | `windows-arm64` | windows-11-arm | Windows arm64 `.zip` (native MSVC) |

@@ -74,8 +74,8 @@ fi
 # Keep the full `VER` in artifact names and the AppStream metainfo, and use
 # the format-specific forms below for the package metadata.
 BASE_VER="$(version_base "$VER")"
-DEB_VER="$(version_deb "$VER")"
-RPM_VER="$(version_rpm "$VER")"
+DEB_VER="$(package_version "$VER")"
+RPM_VER="$(package_version "$VER")"
 case "$BASE_VER" in
     ''|*[!0-9.]*)
         echo "ERROR: version '$VER' has no numeric X.Y.Z base for packaging" >&2
@@ -157,6 +157,42 @@ fi
 sweep_apple_double() {
     find "$1" -name '._*' -exec rm -f {} \; 2>/dev/null || true
     sweep_xattrs "$1"
+}
+
+# Writes a reproducible `.tar.gz` of the given entries (relative to the
+# current directory) to $1. tar's `c -z` writes the CURRENT wall clock into
+# the gzip header, so repacking the very same staged files produced a
+# different SHA256 and SHA256SUMS.txt could not be regenerated from a commit.
+# Normalize member mtimes to SOURCE_DATE_EPOCH (already derived from the
+# commit above) and ask gzip to omit its timestamp and input name (`-n`).
+# Portable: no GNU-only `--mtime`; macOS bsdtar does not support it. The
+# intermediate tar lives outside the archived tree so it can never be packed
+# into the artifact itself, and BOTH steps must succeed (a plain pipeline
+# would report gzip's status even if tar failed).
+reproducible_tar_gz() {
+    _rtgz_out="$1"
+    shift
+    _rtgz_stamp=""
+    if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+        _rtgz_stamp="$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S 2>/dev/null \
+            || date -u -r "$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S 2>/dev/null \
+            || true)"
+        if [ -z "$_rtgz_stamp" ]; then
+            echo "ERROR: SOURCE_DATE_EPOCH '$SOURCE_DATE_EPOCH' is not a representable date" >&2
+            return 1
+        fi
+        # Directories too: a tar header carries the mtime of every member.
+        find "$@" -exec touch -t "$_rtgz_stamp" {} + || return 1
+    fi
+    _rtgz_tmp="$(mktemp "${TMPDIR:-/tmp}/mdowser-tar.XXXXXX")" || return 1
+    if tar -cf "$_rtgz_tmp" --owner=0 --group=0 --numeric-owner \
+        $TAR_NO_XATTRS "$@" \
+        && gzip -n -c "$_rtgz_tmp" > "$_rtgz_out"; then
+        rm -f "$_rtgz_tmp"
+        return 0
+    fi
+    rm -f "$_rtgz_tmp"
+    return 1
 }
 
 # Stage dirs live under dist/ and are removed on the success path; a failure
@@ -559,10 +595,8 @@ EOF
     # drops any AppleDouble sidecar / xattr a copy left on a payload file
     # (bsdtar would otherwise archive `com.apple.provenance`).
     sweep_apple_double "$stage"
-    (cd "$stage/control" && tar -czf "$stage/control.tar.gz" \
-        --owner=0 --group=0 --numeric-owner $TAR_NO_XATTRS control)
-    (cd "$stage/data" && tar -czf "$stage/data.tar.gz" \
-        --owner=0 --group=0 --numeric-owner $TAR_NO_XATTRS usr)
+    (cd "$stage/control" && reproducible_tar_gz "$stage/control.tar.gz" control)
+    (cd "$stage/data" && reproducible_tar_gz "$stage/data.tar.gz" usr)
     printf '2.0\n' > "$stage/debian-binary"
     # Verify the archives before wrapping: a silent/incomplete tar must fail
     # loudly here, never produce a broken .deb downstream. A macOS sidecar in
@@ -890,8 +924,8 @@ do_linux() {
             && cp "$ROOT/README.md" "$ROOT/THIRD_PARTY_NOTICES.md" \
                 "$ROOT/LICENSE" "$_linux_stage/" \
             && sweep_apple_double "$_linux_stage" \
-            && (cd "$_linux_stage" && tar -czf "$DIST/$APP_LC-$VER-linux-$arch.tar.gz" \
-                --owner=0 --group=0 --numeric-owner $TAR_NO_XATTRS \
+            && (cd "$_linux_stage" && reproducible_tar_gz \
+                "$DIST/$APP_LC-$VER-linux-$arch.tar.gz" \
                 "$APP_LC" README.md THIRD_PARTY_NOTICES.md LICENSE); then
             # Best-effort packaging: a failed .deb keeps the .tar.gz and
             # skips only this artifact (never aborts the multi-OS run).
@@ -1213,8 +1247,8 @@ do_host() {
             && cp "$ROOT/README.md" "$ROOT/THIRD_PARTY_NOTICES.md" \
                 "$ROOT/LICENSE" "$_hstage/" \
             && sweep_apple_double "$_hstage"; then
-            if (cd "$_hstage" && tar -czf "$DIST/$APP_LC-$VER-$_host_os-$_host_arch.tar.gz" \
-                --owner=0 --group=0 --numeric-owner $TAR_NO_XATTRS \
+            if (cd "$_hstage" && reproducible_tar_gz \
+                "$DIST/$APP_LC-$VER-$_host_os-$_host_arch.tar.gz" \
                 "$APP_LC" README.md THIRD_PARTY_NOTICES.md LICENSE); then
                 BUILT="$BUILT host-tar"
             else
@@ -1399,11 +1433,12 @@ fi
 
 # Final gate now that SHA256SUMS.txt and latest.txt exist. A complete mode
 # requires the full metadata (checksum coverage, stable marker) and rejects
-# any artifact from another version; an additive single-group run verifies
-# the checksums over the mixed set but cannot demand one version.
+# any artifact from another version. An additive single-group run may keep
+# older artifacts, but it MUST NOT keep an update marker naming another
+# version: --check-marker re-enables that check without relaxing --allow-mixed.
 case "$MODE" in
     --all|--host-only) run_dist_gate --require --final ;;
-    *) run_dist_gate --require --allow-mixed ;;
+    *) run_dist_gate --require --allow-mixed --check-marker ;;
 esac
 
 echo ""

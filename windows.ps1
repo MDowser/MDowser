@@ -115,8 +115,7 @@ function Test-Arm64Host {
     }
 }
 
-function Ensure-Package($Id, $Cmd, [string]$WingetArgs = "",
-    [string]$Probe = "") {
+function Ensure-Package($Id, $Cmd, [string]$Probe = "") {
     $present = ($Cmd -and (Has-Cmd $Cmd))
     if ($present -and (-not [string]::IsNullOrEmpty($Probe))) {
         & $Cmd $Probe >$null 2>&1
@@ -141,10 +140,6 @@ function Ensure-Package($Id, $Cmd, [string]$WingetArgs = "",
     Write-Host "==>  winget install $Id"
     $wargs = @("install", "-e", "--id", $Id,
         "--accept-source-agreements", "--accept-package-agreements")
-    if (-not [string]::IsNullOrEmpty($WingetArgs)) {
-        $wargs += $WingetArgs.Split(" ",
-            [StringSplitOptions]::RemoveEmptyEntries)
-    }
     winget @wargs
     if ($LASTEXITCODE -ne 0) {
         throw "winget install $Id failed (exit $LASTEXITCODE)"
@@ -456,13 +451,13 @@ if (-not $SkipSetup) {
     # The channel is the single source in `rust-toolchain.toml` (the pin
     # cargo itself honors, matching `Cargo.toml` `rust-version`);
     # `-SkipSetup` installs nothing, so it must not run there.
-    $toolchainChannel = "1.99"
     $toolchainFile = Join-Path $Root "rust-toolchain.toml"
     $m = Select-String -Path $toolchainFile -Pattern 'channel\s*=\s*"([^"]+)"' |
         Select-Object -First 1
-    if ($m -and $m.Matches.Groups[1].Value) {
-        $toolchainChannel = $m.Matches.Groups[1].Value
+    if (-not $m -or -not $m.Matches.Groups[1].Value) {
+        throw "cannot read the toolchain channel from rust-toolchain.toml"
     }
+    $toolchainChannel = $m.Matches.Groups[1].Value
     rustup toolchain install $toolchainChannel
     if ($LASTEXITCODE -ne 0) { throw "rustup toolchain install failed" }
     if (Test-Arm64Host) {

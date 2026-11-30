@@ -286,6 +286,58 @@ pub fn strip_credentials_for_log(line: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Maximum number of whitespace-separated tokens a `user:pass` credential may
+/// span before its `@` separator. Bounded so a hostile log line cannot turn
+/// the redactor into a linear scan of the whole (capped) line.
+const CREDENTIAL_TOKEN_WINDOW: usize = 4;
+
+/// End of one whitespace/path-delimited token, starting at `at`.
+fn credential_token_end(bytes: &[u8], mut at: usize) -> usize {
+    while at < bytes.len()
+        && !bytes[at].is_ascii_whitespace()
+        && !matches!(bytes[at], b'/' | b'\\' | b'?' | b'#')
+    {
+        at += 1;
+    }
+    at
+}
+
+/// Finds the `@` of a credential whose password was split across consecutive
+/// whitespace tokens (`user:pa ss word@host`), scanning at most
+/// [`CREDENTIAL_TOKEN_WINDOW`] tokens. Stops at a path/query/fragment
+/// separator so a later email in prose cannot pull an unrelated path into the
+/// redacted span. When `anchored` is false only the IMMEDIATE next token is
+/// examined: a prose `foo:bar and john@example.com` must survive verbatim.
+fn split_credential_at(line: &str, mut at: usize, anchored: bool) -> Option<usize> {
+    let bytes = line.as_bytes();
+    for hop in 0..CREDENTIAL_TOKEN_WINDOW {
+        let mut token = at;
+        while token < bytes.len() && bytes[token].is_ascii_whitespace() {
+            token += 1;
+        }
+        if token == at {
+            return None; // no whitespace separated the tokens
+        }
+        let end = credential_token_end(bytes, token);
+        if let Some(rel) = line[token..end].find('@') {
+            return Some(token + rel);
+        }
+        if end < bytes.len() && matches!(bytes[end], b'/' | b'\\' | b'?' | b'#') {
+            return None; // the authority already ended
+        }
+        if !anchored {
+            return None;
+        }
+        at = end;
+        // Keep the loop bound meaningful: an empty final token cannot
+        // produce an `@`, so there is nothing left to scan.
+        if hop + 1 == CREDENTIAL_TOKEN_WINDOW {
+            return None;
+        }
+    }
+    None
+}
+
 /// Redacts an authority whose password contains ASCII whitespace.
 ///
 /// `http://alice:correct horse@example.com/` is not a URL the parser accepts,
@@ -329,16 +381,21 @@ fn strip_split_userinfo(line: &str) -> std::borrow::Cow<'_, str> {
             // a path, query or fragment means the authority already ended,
             // so a later `@` belongs to following prose (an email address)
             // and must not pull the path into the redacted span.
-            match line[head_end..]
+            let separator = line[head_end..]
                 .find(['@', '/', '\\', '?', '#', '\n', '\r'])
-                .map(|rel| head_end + rel)
-            {
-                Some(at) if bytes[at] == b'@' => {
-                    spans.push((auth, at));
-                    search = at + 1;
-                    continue;
-                }
-                _ => {}
+                .map(|rel| head_end + rel);
+            let at = separator.and_then(|pos| match bytes[pos] {
+                b'@' => Some(pos),
+                // A newline is whitespace too: `http://user:secret\nmore@host`
+                // is still one credential, and cutting at the line break used
+                // to leak the first half of the password into error messages.
+                b'\n' | b'\r' => split_credential_at(line, pos, true),
+                _ => None,
+            });
+            if let Some(at) = at {
+                spans.push((auth, at));
+                search = at + 1;
+                continue;
             }
         }
         search = sep + "://".len();
@@ -348,15 +405,16 @@ fn strip_split_userinfo(line: &str) -> std::borrow::Cow<'_, str> {
     // e.g. `user:pa ss@host`. There is no `://` to anchor on, so pass 1
     // cannot see it. Scan token starts (start of line or just after ASCII
     // whitespace): a `user:non-numeric-tail` head with no `@` is the first
-    // fragment of a credential, and the `@` in the IMMEDIATELY following
-    // token is its separator. Fail closed and drop the whole run, including
-    // the `user:` prefix (there is no scheme to preserve in this spelling).
-    // The token adjacency matters: a prose `foo:bar and john@example.com`
-    // has an intervening word and must not lose the whole sentence to the
-    // redactor. A head containing `://` or a path/query/fragment separator
-    // was already handled by pass 1 or has ended the authority, so it is
-    // skipped; a plain `user:pass@host` has its `@` in the head and stays
-    // with the display sanitizer, as documented.
+    // fragment of a credential, and the `@` in one of the following tokens
+    // is its separator. Fail closed and drop the whole run, including the
+    // `user:` prefix (there is no scheme to preserve in this spelling).
+    // The run is bounded (CREDENTIAL_TOKEN_WINDOW) and must be ANCHORED at
+    // the line start or after a `label:` prefix: a prose `foo:bar and
+    // john@example.com` has an intervening word and must not lose the whole
+    // sentence to the redactor. A head containing `://` or a path/query/
+    // fragment separator was already handled by pass 1 or has ended the
+    // authority, so it is skipped; a plain `user:pass@host` has its `@` in
+    // the head and stays with the display sanitizer, as documented.
     let mut start = 0usize;
     while start < bytes.len() {
         if start > 0 && !bytes[start - 1].is_ascii_whitespace() {
@@ -378,23 +436,13 @@ fn strip_split_userinfo(line: &str) -> std::borrow::Cow<'_, str> {
                     && !tail.is_empty()
                     && !tail.bytes().all(|b| b.is_ascii_digit())
                 {
-                    // Skip exactly one whitespace run, then examine the next
-                    // token only. Scanning to the first `@` anywhere later on
-                    // the line swallowed unrelated prose (`foo:bar and
-                    // john@example.com` became `example.com`).
-                    let mut next = head_end;
-                    while next < bytes.len() && bytes[next].is_ascii_whitespace() {
-                        next += 1;
-                    }
-                    let mut next_end = next;
-                    while next_end < bytes.len()
-                        && !bytes[next_end].is_ascii_whitespace()
-                        && !matches!(bytes[next_end], b'/' | b'\\' | b'?' | b'#')
-                    {
-                        next_end += 1;
-                    }
-                    if let Some(rel) = line[next..next_end].find('@') {
-                        let at = next + rel;
+                    // A raw credential starts the line or follows a `label:`
+                    // prefix; only then may its password span MORE than one
+                    // token. A credential-shaped word in prose
+                    // (`see foo:bar and john@example.com`) keeps the old
+                    // one-token lookahead so the whole diagnostic survives.
+                    let anchored = start == 0 || line[..start].trim_end().ends_with(':');
+                    if let Some(at) = split_credential_at(line, head_end, anchored) {
                         if !spans.iter().any(|&(s, e)| at >= s && at < e) {
                             spans.push((start, at));
                             start = at + 1;
@@ -1187,9 +1235,25 @@ mod tests {
             strip_credentials_for_log("blocked: user:pa ss@host"),
             "blocked: host"
         );
+        // Three or more password fragments, with spaces or tabs, and a
+        // scheme-shaped `mailto:` prefix. The old one-token lookahead leaked
+        // the whole secret in these spellings.
+        assert_eq!(strip_credentials_for_log("user:pa ss word@host"), "host");
+        assert_eq!(safe_input_echo("user:pa\tss\tword@host"), "host");
+        assert_eq!(
+            strip_credentials_for_log("mailto:user:pa ss word@example.com"),
+            "example.com"
+        );
+        // A newline inside the password is whitespace too: the authority
+        // scan used to stop at the line break and echo `http://alice:correct`.
+        assert_eq!(
+            strip_credentials_for_log("http://alice:correct\nhorse@example.com/x"),
+            "http://example.com/x"
+        );
         // An intervening prose word is not a password separator: the whole
         // diagnostic must survive. The old "first @ later on the line" scan
-        // collapsed this to `example.com`.
+        // collapsed this to `example.com`, and the anchored multi-token scan
+        // must not reintroduce that over-redaction.
         assert_eq!(
             strip_credentials_for_log("Error: see foo:bar and john@example.com"),
             "Error: see foo:bar and john@example.com"

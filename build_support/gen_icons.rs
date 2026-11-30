@@ -142,26 +142,11 @@ fn generate(manifest_dir: &Path, svg: &[u8]) -> Result<(), String> {
     let mut pngs: Vec<(u32, Vec<u8>)> = Vec::with_capacity(SIZES.len());
     for size in SIZES {
         let png = render_png(&tree, size)?;
-        write_atomic(&out.join(format!("icon-{size}.png")), &png)?;
+        crate::atomic::write_atomic(&out.join(format!("icon-{size}.png")), &png)?;
         pngs.push((size, png));
     }
-    write_atomic(&out.join("icon.ico"), &ico(&pngs))?;
-    write_atomic(&out.join("icon.icns"), &icns(&pngs))?;
-    Ok(())
-}
-
-/// Writes one generated icon ATOMICALLY (temp + rename in the same
-/// directory). Two builds with different profiles (a debug/release pair, or
-/// `cargo build` racing `cargo clippy`) share the COMMITTED `assets/icons/`
-/// tree; a truncate-then-write let one observe the other's half-written PNG.
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("icon");
-    let tmp = path.with_file_name(format!(".{name}.tmp.{}", std::process::id()));
-    fs::write(&tmp, bytes).map_err(|e| format!("write {}: {e}", tmp.display()))?;
-    if let Err(e) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(format!("rename {}: {e}", path.display()));
-    }
+    crate::atomic::write_atomic(&out.join("icon.ico"), &ico(&pngs))?;
+    crate::atomic::write_atomic(&out.join("icon.icns"), &icns(&pngs))?;
     Ok(())
 }
 

@@ -316,6 +316,9 @@ impl FaviconCache {
                                 self.next_backoff =
                                     Some(self.next_backoff.map_or(until, |cur| cur.min(until)));
                             } else {
+                                // Terminal failure: drop the retry counter too,
+                                // like every other `Entry::Failed` path.
+                                self.budget_attempts.remove(&key);
                                 self.entries.insert(key, Entry::Failed);
                                 self.failed_count += 1;
                             }
@@ -392,6 +395,9 @@ impl FaviconCache {
                             continue;
                         }
                         cancel.store(true, Ordering::Relaxed);
+                        // A timed-out probe is terminal too: leave no stale
+                        // backoff counter for a later successful retry.
+                        self.budget_attempts.remove(&key);
                         self.entries.insert(key, Entry::Failed);
                         // The entry left `Loading`: drop its pending count too,
                         // or `has_pending()` stays true forever and the app
