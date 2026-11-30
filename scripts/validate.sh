@@ -141,30 +141,15 @@ if have appstreamcli; then
     fi
     unset TMP_OUT
 elif have appstream-util; then
-    # Legacy validator fallback (when appstreamcli is not installed). It flags
-    # the committed `<icon type="stock">` line ("stock icon is not valid") — a
-    # false positive that the current appstreamcli accepts; only THAT complaint is
-    # downgraded to a note, any other finding still fails. The filter is
-    # fail-closed on plain phrases (never the localized problem bullet): a
-    # line the whitelist does not recognize stays a FAIL.
-    _as_out="$(appstream-util validate-relax --nonet "$METAINFO" 2>&1)"
-    _as_rc=$?
-    _as_other="$(printf '%s\n' "$_as_out" \
-        | grep -v 'stock icon is not valid' \
-        | grep -v 'Validation of files failed' \
-        | grep -v ': FAILED:' \
-        | grep -v '^[[:space:]]*$' || true)"
-    if [ "$_as_rc" -eq 0 ]; then
+    # Legacy validator fallback (when appstreamcli is not installed). The
+    # metainfo has no `<icon type="stock">` element (the icon comes from the
+    # desktop file and hicolor tree), so there is no known benign finding to
+    # whitelist: any complaint is a real failure.
+    if appstream-util validate-relax --nonet "$METAINFO"; then
         ok "appstream-util"
-    elif printf '%s\n' "$_as_out" | grep -q 'stock icon is not valid' \
-        && [ -z "$_as_other" ]; then
-        printf '  note  appstream-util: only the legacy stock-icon hint (non-fatal)\n'
-        ok "appstream-util (legacy stock-icon hint)"
     else
-        printf '%s\n' "$_as_out" | sed 's/^/        /'
         bad "appstream-util validate-relax $METAINFO"
     fi
-    unset _as_out _as_rc _as_other
 else
     skip "AppStream metadata" "install appstreamcli (brew install appstream) or appstream-util (brew install appstream-glib)"
 fi

@@ -593,8 +593,8 @@ GitHub-hosted runners from the tagged commit: macOS universal, Linux
 x86_64/arm64, Windows x86_64 (MinGW cross) and Windows arm64 (native MSVC),
 plus RPM and Flatpak. The publish job re-runs `check-dist.sh` over the merged
 artifact set, writes the checksums and marker, then runs
-`check-dist.sh --require --final` before creating or uploading the draft, so
-no target can bypass the gate before a release exists.
+`check-dist.sh --require --final --expect-all` before creating or uploading
+the draft, so no target can bypass the gate before a release exists.
 
 ## Reporting a vulnerability
 

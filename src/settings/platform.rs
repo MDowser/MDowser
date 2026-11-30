@@ -44,21 +44,30 @@ pub(crate) fn cleanup_legacy_files(dir: &Path) {
         remove(dir.join(format!("{key}.repair")));
     }
     if let Ok(entries) = std::fs::read_dir(dir) {
+        // Build the prefixes ONCE: this sweeps every directory entry and the
+        // old code formatted the same seven Strings again for each one.
+        let legacy_settings_tmp = format!("{LEGACY_SETTINGS_FILE}.tmp.");
+        let legacy_session_tmp = format!("{LEGACY_SESSION_FILE}.tmp.");
+        let legacy_history_tmp = format!("{LEGACY_HISTORY_KEY}.tmp.");
+        let legacy_bookmarks_tmp = format!("{LEGACY_BOOKMARKS_KEY}.tmp.");
+        let settings_tmp = format!("{SETTINGS_FILE}.tmp.");
+        let session_tmp = format!("{SESSION_FILE}.tmp.");
+        let store_key_tmp = format!("{STORE_KEY_FILE}.tmp.");
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if name.starts_with(&format!("{}.tmp.", LEGACY_SETTINGS_FILE))
-                || name.starts_with(&format!("{}.tmp.", LEGACY_SESSION_FILE))
-                || name.starts_with(&format!("{}.tmp.", LEGACY_HISTORY_KEY))
-                || name.starts_with(&format!("{}.tmp.", LEGACY_BOOKMARKS_KEY))
-                || name.starts_with(&format!("{SETTINGS_FILE}.tmp."))
-                || name.starts_with(&format!("{SESSION_FILE}.tmp."))
+            if name.starts_with(&legacy_settings_tmp)
+                || name.starts_with(&legacy_session_tmp)
+                || name.starts_with(&legacy_history_tmp)
+                || name.starts_with(&legacy_bookmarks_tmp)
+                || name.starts_with(&settings_tmp)
+                || name.starts_with(&session_tmp)
                 || name.starts_with("history.bin.tmp.")
                 || name.starts_with("bookmarks.bin.tmp.")
                 // Orphaned key-creation temps hold the raw key bytes: a crash
                 // between `open` and `hard_link` (`store::crypto::link_fresh_key`)
                 // would otherwise leave key material on disk forever.
-                || name.starts_with(&format!("{STORE_KEY_FILE}.tmp."))
+                || name.starts_with(&store_key_tmp)
             {
                 // A SECOND instance's live temp file matches the same
                 // prefix: deleting it mid-write makes that instance's atomic

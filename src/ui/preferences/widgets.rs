@@ -384,10 +384,13 @@ pub(super) fn switch(
         (track.min.x + SWITCH_H * 0.5)..=(track.max.x - SWITCH_H * 0.5),
         t,
     );
-    let knob = if t < 0.5 {
-        s.on_surface_variant
-    } else {
+    // Keep the dark knob until the track has nearly reached its accent color:
+    // switching at 0.5 put a white knob on a still-light blue track (~2.4:1),
+    // below the 3:1 non-text control target the rest of the UI meets.
+    let knob = if t > 0.85 {
         egui::Color32::WHITE
+    } else {
+        s.on_surface_variant
     };
     ui.painter()
         .circle_filled(egui::pos2(knob_x, track.center().y), knob_r, knob);

@@ -44,6 +44,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Version consistency now includes `Cargo.lock` alongside `Cargo.toml`, so a
+  stale lockfile can no longer pass `make check-version`/`make test`. The
+  release docs state the real `--require --final --expect-all` publish gate
+  and its exact target set, and bundled font sizes are labelled MiB.
+  (`scripts/check-version.sh`, `Makefile`, `docs/BUILDING.md`,
+  `docs/CONTRIBUTING.md`, `docs/SECURITY.md`, `packaging/README.md`,
+  `THIRD_PARTY_NOTICES.md`.)
+- Hot render paths allocate less: code galleys borrow the palette instead of
+  copying the whole `Scheme` per line, plain code rows resolve the foreground
+  color once per frame, find highlighting converts byte ranges to character
+  offsets in a single pass, cache indexes sort `&str` keys, temp-file sweeps
+  build their prefixes once and navigation parses pending URLs without
+  cloning them. The two test-only settings writers are gated behind
+  `#[cfg(test)]` instead of `allow(dead_code)`.
+  (`src/viewer/code/mod.rs`, `src/viewer/inline/mod.rs`, `src/cache/`,
+  `src/browser/tab/nav.rs`, `src/settings/`.)
 - All shipped `.tar.gz` files (release tarballs and both `.deb` payloads) are
   now reproducible: member mtimes are normalized to `SOURCE_DATE_EPOCH` and
   gzip is called with `-n`, so repacking the same commit yields the same
@@ -73,6 +89,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Find highlighting no longer panics when a match range lands inside a
+  multibyte scalar: byte offsets are walked on char boundaries instead of
+  slicing the text, with a regression test. (`src/viewer/inline/`.)
+- The Preferences switch keeps its dark knob until the track has almost
+  reached the accent color: flipping to white at 0.5 put a white knob on a
+  still-light blue track (~2.4:1), below the 3:1 non-text control target the
+  rest of the UI meets. (`src/ui/preferences/widgets.rs`.)
+- AppStream metadata no longer declares a `stock` icon: the icon comes from
+  the desktop entry and the hicolor tree, both validators accept the file
+  without it, and the legacy `appstream-util` whitelist is gone.
+  (`packaging/linux/dev.mdowser.app.metainfo.xml`, `packaging/flatpak/`,
+  `scripts/validate.sh`, `packaging/README.md`.)
 - Tabs, accordions and steps with non-ASCII labels show their hover tooltip
   again when elided: the old byte-length comparison missed that a 3-byte
   ellipsis can replace a shorter multibyte label. Find/Select-all washes over

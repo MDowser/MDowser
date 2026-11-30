@@ -123,8 +123,8 @@ impl FaviconStore {
         let mut out = Vec::with_capacity(self.bytes.min(8 * 1024 * 1024) as usize + 64);
         out.push(RECORD_FORMAT);
         write_u64(&mut out, self.map.len() as u64);
-        let mut keys: Vec<&String> = self.map.keys().collect();
-        keys.sort();
+        let mut keys: Vec<&str> = self.map.keys().map(String::as_str).collect();
+        keys.sort_unstable();
         for k in keys {
             let record = &self.map[k];
             let rec = serialize_image(record);

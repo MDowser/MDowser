@@ -467,8 +467,19 @@ pub(crate) fn range_row_rects(
     start: usize,
     end: usize,
 ) -> Vec<egui::Rect> {
-    let start_char = text[..start.min(text.len())].chars().count();
-    let end_char = text[..end.min(text.len())].chars().count();
+    // One linear pass per match instead of two full prefix scans. Counting
+    // character boundaries also keeps this panic-free if a range ever lands
+    // inside a multibyte scalar (slicing `text[..start]` would panic there).
+    let end_byte = end.min(text.len());
+    let start_byte = start.min(end_byte);
+    let mut start_char = 0usize;
+    let mut end_char = 0usize;
+    for (i, _) in text.char_indices().take_while(|(i, _)| *i < end_byte) {
+        if i < start_byte {
+            start_char += 1;
+        }
+        end_char += 1;
+    }
     let min = galley.layout_from_cursor(egui::text::CCursor::new(start_char));
     let max = galley.layout_from_cursor(egui::text::CCursor::new(end_char));
     let mut rects = Vec::new();

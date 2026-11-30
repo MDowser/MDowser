@@ -190,10 +190,10 @@ for UI text (`ui::theme::apply`) and for statically rasterized SVG text
 
 | Asset | Face (version) | Copyright notice | SHA-256 |
 | --- | --- | --- | --- |
-| `assets/fonts/NotoEmoji-Variable.ttf` (1.9 MB) | Noto Emoji, variable `wght` (3.002) | Copyright 2013 Google LLC | `de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551` |
-| `assets/fonts/NotoSansCJK-Regular.ttc` (18.6 MB) | Noto Sans CJK + Noto Sans Mono CJK, TTC faces 0-4 proportional / 5-9 mono in JP, KR, SC, TC and HK order (2.004) | © 2014-2021 Adobe (<http://www.adobe.com/>). | `b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a` |
-| `assets/fonts/NotoSans-Variable.ttf` (2.0 MB) | Noto Sans, variable `wdth`/`wght` (2.015) | Copyright 2022 The Noto Project Authors (<https://github.com/notofonts/latin-greek-cyrillic>) | `bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d` |
-| `assets/fonts/NotoColorEmoji-Regular.ttf` (24.2 MB) | Noto Color Emoji, COLRv1 + SVG-in-OpenType (2.055) | Copyright 2022 Google Inc. | `4d82a18d8d95f60ba883ce242bbadbf84a576e987745dd7ba38d71c67cff2d73` |
+| `assets/fonts/NotoEmoji-Variable.ttf` (1.9 MiB) | Noto Emoji, variable `wght` (3.002) | Copyright 2013 Google LLC | `de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551` |
+| `assets/fonts/NotoSansCJK-Regular.ttc` (18.6 MiB) | Noto Sans CJK + Noto Sans Mono CJK, TTC faces 0-4 proportional / 5-9 mono in JP, KR, SC, TC and HK order (2.004) | © 2014-2021 Adobe (<http://www.adobe.com/>). | `b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a` |
+| `assets/fonts/NotoSans-Variable.ttf` (2.0 MiB) | Noto Sans, variable `wdth`/`wght` (2.015) | Copyright 2022 The Noto Project Authors (<https://github.com/notofonts/latin-greek-cyrillic>) | `bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d` |
+| `assets/fonts/NotoColorEmoji-Regular.ttf` (24.2 MiB) | Noto Color Emoji, COLRv1 + SVG-in-OpenType (2.055) | Copyright 2022 Google Inc. | `4d82a18d8d95f60ba883ce242bbadbf84a576e987745dd7ba38d71c67cff2d73` |
 
 Provenance and purpose:
 

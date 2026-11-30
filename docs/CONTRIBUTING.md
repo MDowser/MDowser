@@ -6,7 +6,7 @@
 make test          # sh syntax + version consistency + fmt --check + clippy -D warnings + test + doc + debug build
 make run           # debug GUI
 make audit         # cargo audit + cargo deny (best-effort when installed)
-make check-version # Cargo.toml vs metainfo/RPM changelog/CHANGELOG.md/SECURITY.md
+make check-version # Cargo.toml/Cargo.lock vs metainfo/RPM changelog/CHANGELOG.md/SECURITY.md
 make check-dist    # release gate over dist/ (versions, SHA256SUMS, latest.txt, privacy; after packaging)
 make check-sites   # validate assets/builtin_sites.txt as the browser resolves it (network; manual)
 ```

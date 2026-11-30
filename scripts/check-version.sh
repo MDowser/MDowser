@@ -11,6 +11,7 @@
 #
 # `Cargo.toml` is the single source of truth. This cheap, tool-free gate runs
 # as part of `make test`/`scripts/build-test.sh` and `make validate`:
+#   - Cargo.lock pins the same package version as Cargo.toml,
 #   - the committed AppStream metainfo advertises the current release,
 #   - the RPM spec's newest changelog entry names it (RPM version form:
 #     `0.7.0-alpha.1` is written `0.7.0~alpha.1`),
@@ -45,6 +46,12 @@ BASE_VER="$(version_base "$VER")"
 RPM_PKG_VER="$(package_version "$VER")"
 MINOR="$(printf '%s' "$BASE_VER" | cut -d. -f1-2)"
 
+LOCK="Cargo.lock"
+LOCK_VER="$(awk '$0 == "name = \"mdowser\"" { found = 1; next } found && /^version = / { gsub(/"/, "", $3); print $3; exit }' "$LOCK")"
+if [ "$LOCK_VER" != "$VER" ]; then
+    fail "$LOCK pins '${LOCK_VER:-<none>}', expected '$VER'"
+fi
+
 METAINFO="packaging/linux/dev.mdowser.app.metainfo.xml"
 INSTALLER_VER="$(sed -n 's/.*<release[^>]*version="\([^"]*\)".*/\1/p' "$METAINFO" | head -1)"
 if [ "$INSTALLER_VER" != "$VER" ]; then
@@ -74,4 +81,4 @@ if [ "$FAILED" -ne 0 ]; then
     echo "FAILED: $FAILED version consistency check(s)." >&2
     exit 1
 fi
-echo "OK: version $VER is synchronized (Cargo.toml, metainfo, RPM changelog, CHANGELOG.md, SECURITY.md $MINOR.x)."
+echo "OK: version $VER is synchronized (Cargo.toml, Cargo.lock, metainfo, RPM changelog, CHANGELOG.md, SECURITY.md $MINOR.x)."

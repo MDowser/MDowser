@@ -15,9 +15,9 @@
 # - `make flatpak`  : Flatpak bundle (needs flatpak-builder).
 # - `make validate` : best-effort packaging metadata checks (SKIPs when tools
 #                     are missing, FAILs on real errors from installed tools).
-# - `make check-version` : fail when Cargo.toml, the committed AppStream
-#                     metainfo, the RPM changelog, CHANGELOG.md or the
-#                     SECURITY.md support line disagree.
+# - `make check-version` : fail when Cargo.toml, Cargo.lock, the committed
+#                     AppStream metainfo, the RPM changelog, CHANGELOG.md or
+#                     the SECURITY.md support line disagree.
 # - `make deps`     : install build/packaging dependencies (best-effort, idempotent).
 # - `make run`      : runs debug. `make clean`, `make help`, `make doctor`.
 # - `make icons`    : force-regenerates assets/icons from assets/icon.svg.
@@ -168,9 +168,9 @@ flatpak:
 validate:
 	./scripts/validate.sh
 
-# Version consistency: Cargo.toml is the source of truth; the committed
-# metainfo, RPM changelog, CHANGELOG.md and SECURITY.md support line must
-# match it.
+# Version consistency: Cargo.toml is the source of truth; Cargo.lock and the
+# committed metainfo, RPM changelog, CHANGELOG.md and SECURITY.md support line
+# must match it.
 check-version:
 	./scripts/check-version.sh
 

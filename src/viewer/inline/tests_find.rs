@@ -206,3 +206,41 @@ fn a_wrap_spanning_match_gets_one_rect_per_row() {
         r.1
     );
 }
+
+/// A byte range landing inside a multibyte scalar must not panic: the
+/// byte -> character conversion now walks char boundaries instead of
+/// slicing `text` at an arbitrary byte index.
+#[test]
+fn find_rects_accept_a_non_boundary_range() {
+    let ctx = egui::Context::default();
+    crate::ui::theme::apply(&ctx);
+    let text = "aé日"; // `é` spans bytes 1..3, so byte 2 is not a boundary.
+    let mut galley = None;
+    let mut out = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(600.0, 200.0),
+            )),
+            ..Default::default()
+        },
+        |root| {
+            egui::CentralPanel::default().show(root, |ui| {
+                galley = Some(ui.fonts_mut(|fonts| {
+                    fonts.layout_job(egui::text::LayoutJob::simple_singleline(
+                        text.to_owned(),
+                        egui::FontId::proportional(14.0),
+                        egui::Color32::WHITE,
+                    ))
+                }));
+            });
+        },
+    );
+    out.textures_delta.clear();
+    let galley = galley.expect("a laid-out galley");
+    // The old `text[..2]` sliced a non-boundary and panicked here.
+    let rects = super::range_row_rects(&galley, text, 2, 3);
+    // The point of the test is that this returns at all (the old slice
+    // panicked); one row is enough to prove the byte/char walk stayed sane.
+    assert_eq!(rects.len(), 1);
+}

@@ -115,7 +115,7 @@ make dist-flatpak # Flatpak bundle (needs flatpak-builder; see packaging/flatpak
 make install      # binary + Linux desktop tree under PREFIX (DESTDIR honored; RPM %install)
 make flatpak      # alias of the Flatpak bundle build (needs flatpak-builder)
 make validate     # best-effort packaging metadata checks (SKIPs when tools missing)
-make check-version # Cargo.toml vs metainfo/RPM changelog/CHANGELOG.md/SECURITY.md
+make check-version # Cargo.toml/Cargo.lock vs metainfo/RPM changelog/CHANGELOG.md/SECURITY.md
 make check-dist   # release gate over dist/ (versions, SHA256SUMS, latest.txt, privacy; fails when dist/ is absent)
 make deps         # install build/packaging dependencies (SKIP_SETUP=1 dry run)
 make fmt | make clippy | make run | make clean | make help | make icons | make doctor
@@ -410,7 +410,7 @@ Integrity checks share the same pass:
 skips only the version/marker comparisons for an additive `dist/` that
 intentionally holds several versions. `scripts/build-dist.sh` runs the gate
 before writing `SHA256SUMS.txt` and again after the metadata is final; the CI
-`publish` job re-runs `--require --final` over the merged set, so `make dist`
+`publish` job re-runs `--require --final --expect-all` over the merged set, so `make dist`
 fails instead of publishing a stale or incomplete release, and no python3
 fails instead of skipping. The `publish` job's privacy pass is needle-based on
 ITS `$HOME`/hostname: macOS-only `/Users/runner` or Windows-only `C:\Users\…`
@@ -420,8 +420,9 @@ leaks are caught by each job's own gate, not the merged one.
 
 `make validate` checks what the host can check and never fails on a missing
 tool (a SKIP names the install command): version consistency between
-`Cargo.toml` and the committed AppStream metainfo, the RPM changelog, the
-released `CHANGELOG.md` section and the supported line in `SECURITY.md`
+`Cargo.toml`, `Cargo.lock` and the committed AppStream metainfo, the RPM
+changelog, the released `CHANGELOG.md` section and the supported line in
+`SECURITY.md`
 (`make check-version` runs the same gate on its own); XML well-formedness of
 the AppStream metadata and of the version-rendered copy the packages install,
 `appstreamcli` or `appstream-util`, `desktop-file-validate`, a man-page lint
@@ -504,11 +505,12 @@ full pipeline and every build job declares `needs: verify`. It also installs
 `cargo-audit` 0.22.2 and `cargo-deny` 0.20.2 (pinned, no Actions cache) and
 runs both checks, so a new advisory, yanked crate, banned dependency or
 unapproved license blocks the release even when the local, best-effort
-`make audit` was skipped. The publish job
-also checks that the merged set contains every advertised target (macOS,
-Linux x86_64/arm64 archives and debs, both Windows zips, RPM and Flatpak)
-before writing checksums; the x86_64 Windows build asserts its `.rsrc` section
-(icon/version/manifest) like the native arm64 job does.
+`make audit` was skipped. The publish job also re-runs the final
+`--require --final --expect-all` gate after `SHA256SUMS.txt` and `latest.txt`
+are written: the merged set must contain the macOS zip, both Linux tarballs
+and `.deb`s and both Windows zips (RPM and Flatpak come from their own jobs).
+The x86_64 Windows build asserts its `.rsrc` section (icon/version/manifest)
+like the native arm64 job does.
 
 Artifact names are identical to `make dist`, plus the Windows arm64 `.zip`
 (native MSVC on a Windows on ARM runner; not cross-built, so only CI or a

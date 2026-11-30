@@ -365,6 +365,9 @@ fn render_plain_lines(
     find_query: Option<&str>,
     find_current_row: Option<usize>,
 ) -> f32 {
+    // Resolve the palette ONCE per call, not once per visible row: the old
+    // loop called `theme::scheme_ref(ui)` for every line it painted.
+    let fg = theme::scheme_ref(ui).on_surface;
     let mut widest = 0.0_f32;
     let find_bg = find_query.is_some().then(|| theme::find_match_bg(ui));
     // The current match's row gets the stronger color (see `render_body`).
@@ -385,7 +388,7 @@ fn render_plain_lines(
         if selected {
             rt = theme::selected_text(ui, rt);
         } else {
-            rt = rt.color(theme::scheme_ref(ui).on_surface);
+            rt = rt.color(fg);
         }
         let mut job = std::sync::Arc::unwrap_or_clone(egui::WidgetText::from(rt).into_layout_job(
             ui.style(),
@@ -705,7 +708,7 @@ fn render_body(
             // Laid-out galleys live in the block cache: a repaint only clones
             // an `Arc` per line instead of rebuilding a `LayoutJob` (and
             // copying every span's text) per line per frame.
-            ensure_galleys(ui, block, lines, shown, selected, sel_bg, sel_fg, *s);
+            ensure_galleys(ui, block, lines, shown, selected, sel_bg, sel_fg, s);
             let cache = block.galleys.borrow();
             cache
                 .lines
@@ -896,7 +899,7 @@ fn ensure_galleys(
     selected: bool,
     sel_bg: Option<egui::Color32>,
     sel_fg: Option<egui::Color32>,
-    s: theme::Scheme,
+    s: &theme::Scheme,
 ) {
     let font = egui::FontId::monospace(CODE_FONT_SIZE);
     let key = (ui.visuals().dark_mode, selected, font.size.to_bits());
@@ -955,7 +958,7 @@ fn line_job(
     font: &egui::FontId,
     sel_bg: Option<egui::Color32>,
     sel_fg: Option<egui::Color32>,
-    s: theme::Scheme,
+    s: &theme::Scheme,
 ) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     if line.is_empty() {

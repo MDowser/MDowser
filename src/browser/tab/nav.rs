@@ -507,14 +507,10 @@ impl Tab {
     /// position; otherwise they push the stale page again and create
     /// self-duplicates (Back/Forward pointing at the page already shown).
     pub(super) fn commit_pending_navigation(&mut self) {
-        let asked = match &self.state {
-            TabState::Loading { asked, .. } | TabState::Settling { asked, .. } => {
-                Some(asked.clone())
-            }
-            _ => None,
-        };
-        if let Some(asked) = asked {
-            if let Ok(url) = client::parse_navigable(&asked) {
+        // Parse the pending address borrowed from the state: cloning the whole
+        // `String` only fed `parse_navigable(&str)` and was thrown away.
+        if let TabState::Loading { asked, .. } | TabState::Settling { asked, .. } = &self.state {
+            if let Ok(url) = client::parse_navigable(asked) {
                 self.current = Some(resolver::normalized_display(&url));
             }
         }
@@ -522,14 +518,8 @@ impl Tab {
 
     /// Is the tab currently loading/settling `url` (same logical document)?
     pub(super) fn is_loading_logical(&self, url: &Url) -> bool {
-        let asked = match &self.state {
-            TabState::Loading { asked, .. } | TabState::Settling { asked, .. } => {
-                Some(asked.clone())
-            }
-            _ => None,
-        };
-        if let Some(asked) = asked {
-            if let Ok(pending) = client::parse_navigable(&asked) {
+        if let TabState::Loading { asked, .. } | TabState::Settling { asked, .. } = &self.state {
+            if let Ok(pending) = client::parse_navigable(asked) {
                 return resolver::is_same_logical(&pending, url);
             }
         }

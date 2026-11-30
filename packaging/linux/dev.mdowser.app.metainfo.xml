@@ -58,8 +58,6 @@
     <mediatype>application/x-markdown</mediatype>
   </provides>
 
-  <icon type="stock">mdowser</icon>
-
   <developer>
     <name>MDowser</name>
   </developer>

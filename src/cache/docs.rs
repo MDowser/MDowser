@@ -244,8 +244,8 @@ impl DocsStore {
         write_u64(&mut out, 0); // reserved: the manager owns `next_seq`.
         write_u64(&mut out, self.index.len() as u64);
         // Deterministic order (by key) so flushes are reproducible.
-        let mut keys: Vec<&String> = self.index.keys().collect();
-        keys.sort();
+        let mut keys: Vec<&str> = self.index.keys().map(String::as_str).collect();
+        keys.sort_unstable();
         for k in keys {
             let e = &self.index[k];
             write_string(&mut out, k);

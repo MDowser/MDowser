@@ -24,7 +24,7 @@ pub(crate) fn save_session(tabs: &[SessionTab], active: usize) -> io::Result<()>
     save_session_async(&dir, tabs, active)
 }
 
-/// [`save_session_to`] through the background writer. `Err` when the blob
+/// Like `save_session_to` (test-only), but through the background writer. `Err` when the blob
 /// could not be built/encrypted OR when the job could not be queued: the
 /// caller must keep its "needs save" state, so a full queue is never
 /// mistaken for a stored snapshot.
@@ -39,7 +39,7 @@ pub(crate) fn save_session_async(dir: &Path, tabs: &[SessionTab], active: usize)
 /// Writes `session.bin` atomically on the CALLER thread, encrypted with the
 /// shared store key (test-only: the app path is [`save_session_async`], so
 /// the UI thread never `fsync`s).
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) fn save_session_to(dir: &Path, tabs: &[SessionTab], active: usize) -> io::Result<()> {
     let blob = session_blob(dir, tabs, active)?;
     atomic_write(dir, SESSION_FILE, &blob)

@@ -154,7 +154,7 @@ pub(crate) fn settings_file_error(dir: &Path) -> Option<String> {
 /// on-disk copy. The file write + `fsync` happen on the CALLER thread: this
 /// variant is test-only (the app path is [`write_setting_async`], so the UI
 /// thread never `fsync`s).
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) fn write_setting(dir: &Path, key: &str, value: &str) -> io::Result<()> {
     let body = settings_body_with(dir, key, value)?;
     let store_key = settings_writer()
@@ -170,7 +170,7 @@ pub(crate) fn write_setting(dir: &Path, key: &str, value: &str) -> io::Result<()
     atomic_write(dir, SETTINGS_FILE, &blob)
 }
 
-/// [`write_setting`] through the process-wide background writer: the body
+/// Like `write_setting` (test-only), but through the process-wide background writer: the body
 /// update (bounded, in memory) stays on the caller, the file write +
 /// `fsync` do not. A dedicated worker serializes every `settings.bin` write
 /// (a per-call thread could reorder two quick preference changes);
