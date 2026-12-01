@@ -109,8 +109,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documentation now matches the code: the README's "only persistent network state" claim is qualified, the Preferences contract lists the Updates/cache cards, `README`/`SECURITY` state the exact User-Agent and refresh semantics, `BUILDING` documents the generator-source hash stamp and the Flatpak 1.98 exception, and `INTERFACE` gives one tab-limit wording. (`README.md`, `docs/ARCHITECTURE.md`, `docs/BUILDING.md`, `docs/SECURITY.md`, `docs/INTERFACE.md`.)
 - Documentation is fully in sync again: `ARCHITECTURE` no longer calls Refresh a conditional revalidation, every script-font size in `THIRD_PARTY_NOTICES` is labelled MiB (the first table already was) and AWS-LC carries its real `ISC AND (Apache-2.0 OR ISC)` expression in the license summary, and `BUILDING`/`SECURITY` document both release-gate passes including `--check-marker`. (`docs/ARCHITECTURE.md`, `docs/BUILDING.md`, `docs/SECURITY.md`, `THIRD_PARTY_NOTICES.md`.)
 
+- Every packaged archive is now byte-for-byte reproducible for a commit:
+  staged file and directory mtimes are normalized to `SOURCE_DATE_EPOCH`
+  before Info-ZIP, `ditto` or the Python zip fallback writes a
+  `.zip`/`.app.zip`, matching the existing `.tar.gz` path. Stale stage trees
+  (including a loose `.app` left by a failed run) are swept from `dist/`
+  before the checksums are written, so the release gate cannot fail on an
+  unfinished bundle. (`scripts/build-dist.sh`, `docs/BUILDING.md`.)
+- `SHA256SUMS.txt` has one writer: `check-dist.sh --write-sums` now hashes the
+  gate's own artifact set, and `build-dist.sh` plus both CI merge/publish jobs
+  call it instead of repeating a shell glob loop. The writer no longer needs
+  `shasum`/`sha256sum`, and a hand-assembled `dist/` obeys the same rules as a
+  locally built one. (`scripts/check-dist.sh`, `scripts/build-dist.sh`,
+  `.github/workflows/release.yml`, `docs/BUILDING.md`.)
+
 ### Fixed
 
+- Shift+F3 steps BACK through find matches again. `consume_key` ignores an
+  extra Shift, so the unshifted F3 check consumed the shifted press first and
+  advanced the cursor instead. The shifted chord is now checked first, with a
+  regression test. (`src/app/shortcuts.rs`, `src/app/tests.rs`.)
+- Shift+Arrow in the address bar stays a text-selection gesture while the
+  suggestion popup is open: the arrow handlers now gate on the Shift modifier
+  (as Tab completion already did), instead of letting `consume_key` ignore it
+  and move the highlighted row. (`src/ui/omnibox/mod.rs`,
+  `src/ui/omnibox/tests.rs`.)
+- The update marker rejects a mixed Content-Type list (`text/html,
+  text/plain`): all declared values must be plain text or octet-stream, like
+  the strict document and image gates. (`src/update/mod.rs`,
+  `src/update/tests.rs`.)
+- `windows.ps1` installs the `components` listed in `rust-toolchain.toml` for
+  the native ARM64 toolchain it selects, so `windows.ps1 -Test` can run
+  `cargo fmt`/`cargo clippy` on a fresh ARM64 machine. (`windows.ps1`.)
+- `docs/NAVIGATION.md` now matches README and BUILDING: `--help`/`--version`
+  are no-ops in the windowed Windows build; the example list shows both flags
+  with that caveat. (`docs/NAVIGATION.md`.)
 - Back, Forward, Reload and Stop now act on the tab that was active when the
   keys were read, even when another chord in the same frame opened or selected
   a different tab (Ctrl+T/Ctrl+H/Ctrl+1..9). (`src/app/shortcuts.rs`.)

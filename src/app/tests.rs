@@ -1215,6 +1215,34 @@ fn press_shortcuts(
     out.textures_delta.clear();
 }
 
+/// F3/Shift+F3 step forward/back through find matches. `consume_key`
+/// ignores an extra Shift, so the shifted chord MUST be tested first: an
+/// unshifted check consumes Shift+F3 and advances the cursor instead.
+#[test]
+fn find_f3_shortcuts_step_in_both_directions() {
+    let ctx = eframe::egui::Context::default();
+    crate::ui::theme::apply(&ctx);
+    let mut app = app_with(vec![loaded_tab(1, "https://ex.com/a/", Some("A"))], 0);
+    app.tabs[0].find.open = true;
+    app.tabs[0].find.total = 3;
+    app.tabs[0].find.current = 1;
+
+    press_shortcut(
+        &ctx,
+        &mut app,
+        eframe::egui::Modifiers::NONE,
+        eframe::egui::Key::F3,
+    );
+    assert_eq!(app.tabs[0].find.current, 2, "F3 advances");
+    press_shortcut(
+        &ctx,
+        &mut app,
+        eframe::egui::Modifiers::SHIFT,
+        eframe::egui::Key::F3,
+    );
+    assert_eq!(app.tabs[0].find.current, 1, "Shift+F3 steps back");
+}
+
 /// Ctrl/Cmd+W closes the tab that was active when the keys were read, even
 /// when Ctrl/Cmd+H/Ctrl+Y opened a History tab in the same frame.
 #[test]

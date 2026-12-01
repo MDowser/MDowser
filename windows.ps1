@@ -458,7 +458,19 @@ if (-not $SkipSetup) {
         throw "cannot read the toolchain channel from rust-toolchain.toml"
     }
     $toolchainChannel = $m.Matches.Groups[1].Value
-    rustup toolchain install $toolchainChannel
+    # Components come from the same file: RUSTUP_TOOLCHAIN below overrides
+    # its `components` entry for every child process, so installing the
+    # native ARM64 toolchain without them would make `-Test` fail at
+    # `cargo fmt --check` / `cargo clippy` on a fresh Minimal profile.
+    $componentMatch = Select-String -Path $toolchainFile -Pattern 'components\s*=\s*\[([^]]*)\]' |
+        Select-Object -First 1
+    $componentArgs = @()
+    if ($componentMatch -and $componentMatch.Matches.Groups[1].Value) {
+        foreach ($component in [regex]::Matches($componentMatch.Matches.Groups[1].Value, '"([^"]+)"')) {
+            $componentArgs += @("--component", $component.Groups[1].Value)
+        }
+    }
+    rustup toolchain install $toolchainChannel @componentArgs
     if ($LASTEXITCODE -ne 0) { throw "rustup toolchain install failed" }
     if (Test-Arm64Host) {
         # Under x64-emulated PowerShell/rustup the default host toolchain is
@@ -467,7 +479,7 @@ if (-not $SkipSetup) {
         # host toolchain explicitly (RUSTUP_TOOLCHAIN overrides the channel
         # in rust-toolchain.toml for this script's child processes).
         $nativeToolchain = "$toolchainChannel-aarch64-pc-windows-msvc"
-        rustup toolchain install $nativeToolchain
+        rustup toolchain install $nativeToolchain @componentArgs
         if ($LASTEXITCODE -ne 0) {
             throw "rustup toolchain install $nativeToolchain failed"
         }

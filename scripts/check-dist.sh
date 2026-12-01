@@ -6,8 +6,13 @@
 
 # check-dist.sh: release gate for the packaged artifacts in dist/.
 #
-# Usage: ./scripts/check-dist.sh [--require] [--allow-mixed] [--check-marker] [--final] [--expect-all] [dist-dir]
+# Usage: ./scripts/check-dist.sh [--require] [--allow-mixed] [--check-marker] [--final] [--expect-all] [--write-sums] [dist-dir]
 #        (= `make check-dist`, which uses --require --final)
+#
+#   --write-sums   write SHA256SUMS.txt over the current artifact set and exit
+#                  (no privacy/integrity verdict). The writer and the gate
+#                  share ONE artifact definition, so a merged dist/ cannot
+#                  get a different checksum rule than a built one.
 #
 #   --require      fail (exit 2) when the inspector cannot run (no python3 or
 #                  no dist/) instead of skipping: `scripts/build-dist.sh` and
@@ -73,11 +78,12 @@ ALLOW_MIXED=0
 CHECK_MARKER=0
 FINAL=0
 EXPECT_ALL=0
+WRITE_SUMS=0
 DIST_ARG=""
 
 usage() {
     cat <<'EOF'
-Usage: ./scripts/check-dist.sh [--require] [--allow-mixed] [--check-marker] [--final] [--expect-all] [dist-dir]
+Usage: ./scripts/check-dist.sh [--require] [--allow-mixed] [--check-marker] [--final] [--expect-all] [--write-sums] [dist-dir]
 
   --require      fail when the gate cannot run (no python3, no dist/)
   --allow-mixed  allow other versions in an additive dist/ (skip version
@@ -88,6 +94,8 @@ Usage: ./scripts/check-dist.sh [--require] [--allow-mixed] [--check-marker] [--f
                  (implies --require; cannot be combined with --allow-mixed)
   --expect-all   require every advertised target of this version before a
                  manual upload (implies --require)
+  --write-sums   write SHA256SUMS.txt over the artifacts in dist/ and exit
+                 (writer and gate use the same artifact definition)
 EOF
 }
 
@@ -98,6 +106,7 @@ for arg in "$@"; do
         --check-marker) CHECK_MARKER=1 ;;
         --final) FINAL=1 ;;
         --expect-all) EXPECT_ALL=1 ;;
+        --write-sums) WRITE_SUMS=1 ;;
         -h|--help)
             usage
             exit 0
@@ -178,7 +187,7 @@ esac
 
 exec python3 - "$DIST" "$REQUIRE" "$ALLOW_MIXED" "$FINAL" \
     "$VER" "$DEB_VER" "$RPM_VER" "$PRE_RELEASE" "$EXPECT_ALL" \
-    "$CHECK_MARKER" <<'PY'
+    "$CHECK_MARKER" "$WRITE_SUMS" <<'PY'
 import hashlib
 import io
 import os
@@ -199,6 +208,7 @@ rpm_ver = sys.argv[7]
 pre_release = sys.argv[8] == "1"
 expect_all = sys.argv[9] == "1"
 check_marker = sys.argv[10] == "1"
+write_sums = sys.argv[11] == "1"
 
 problems = []
 scanned = 0
@@ -574,6 +584,17 @@ for entry in sorted(os.listdir(dist)):
         # Staging directories belong to a failed/interrupted build; they must
         # never sit in the final artifact set.
         problems.append(f"{entry}: not a regular file (leftover directory or special file)")
+
+# One checksum writer for every caller. `build-dist.sh` and the CI merge job
+# used to reimplement the artifact filter with shell globs, so a new metadata
+# file or a hidden leftover could make the writer and the gate disagree.
+if write_sums:
+    sums_path = os.path.join(dist, "SHA256SUMS.txt")
+    with open(sums_path, "w", encoding="utf-8", newline="\n") as handle:
+        for name in sorted(artifacts):
+            handle.write(f"{sha256_file(os.path.join(dist, name))}  {name}\n")
+    print(f"OK: wrote {sums_path} ({len(artifacts)} artifact(s))")
+    sys.exit(0)
 
 check_checksums(artifacts)
 check_latest()

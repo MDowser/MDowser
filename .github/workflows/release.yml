@@ -172,12 +172,10 @@ jobs:
           rm -f dist/SHA256SUMS.txt
           ./scripts/check-dist.sh --require dist
           # `latest.txt` is update metadata, not a downloadable build: the
-          # checksums cover the packaged files only (same rule as build-dist
-          # and the final publish set).
-          (cd dist && for f in *; do
-            case "$f" in latest.txt|SHA256SUMS.txt) continue ;; esac
-            sha256sum "$f"
-          done > SHA256SUMS.txt)
+          # checksums cover the packaged files only. Use the release gate's
+          # own writer so a merged dist/ follows exactly the same rule as a
+          # locally built one instead of a second shell glob implementation.
+          ./scripts/check-dist.sh --write-sums dist
           # The merged set is assembled by hand in this job, so verify the
           # checksum/marker metadata again after writing it (build-dist did
           # this for its own intermediate dist/ before the merge).
@@ -497,12 +495,10 @@ jobs:
           rm -f dist/SHA256SUMS.txt
           ./scripts/check-dist.sh --require dist
           # `latest.txt` is update metadata, not a downloadable build: the
-          # checksums cover the packaged files only (same rule as build-dist
-          # and the final publish set).
-          (cd dist && for f in *; do
-            case "$f" in latest.txt|SHA256SUMS.txt) continue ;; esac
-            sha256sum "$f"
-          done > SHA256SUMS.txt)
+          # checksums cover the packaged files only. The gate's own writer
+          # applies that rule here, in build-dist.sh and in the linux-x64
+          # merge job, so the three copies cannot drift.
+          ./scripts/check-dist.sh --write-sums dist
       - name: Update marker (`latest.txt`)
         run: |
           set -eu

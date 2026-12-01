@@ -177,9 +177,11 @@ impl MdowserApp {
             }
             // `F3` steps through find matches when the bar is open (Shift
             // steps back); never typed into a field, so no focus guard.
+            // SHIFT FIRST: `consume_key` ignores an extra Shift, so an
+            // unshifted check would eat Shift+F3 and advance the cursor.
             if find_open {
-                want_find_next = i.consume_key(egui::Modifiers::NONE, egui::Key::F3);
                 want_find_prev = i.consume_key(egui::Modifiers::SHIFT, egui::Key::F3);
+                want_find_next = i.consume_key(egui::Modifiers::NONE, egui::Key::F3);
             }
             // Esc ownership cascade: exactly one surface acts per press. A
             // focused text field keeps the key (handled above and by the

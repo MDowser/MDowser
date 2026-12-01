@@ -417,7 +417,10 @@ fn accept_marker_content_type(types: &[String]) -> Result<(), String> {
     if types.is_empty() {
         return Err("update marker has no Content-Type".to_string());
     }
-    let accepted = types.iter().any(|value| {
+    // EVERY declared value must be acceptable: like the document and image
+    // gates, a mixed list (`text/html, text/plain`) must not let a server
+    // win a precedence game by adding one harmless-looking type.
+    let accepted = types.iter().all(|value| {
         let mime = value.split(';').next().map_or("", str::trim);
         mime.eq_ignore_ascii_case("text/plain")
             || mime.eq_ignore_ascii_case("application/octet-stream")

@@ -88,17 +88,27 @@ fn marker_content_type_gate_is_strict() {
         vec![],
         vec!["text/html".to_string()],
         vec!["text/markdown".to_string()],
+        // The document and image gates reject mixed lists; the marker must
+        // not be the one gate where a harmless-looking value launders an
+        // HTML answer.
+        vec!["text/html".to_string(), "text/plain".to_string()],
+        vec![
+            "text/plain".to_string(),
+            "application/octet-stream".to_string(),
+            "text/html".to_string(),
+        ],
     ] {
         assert!(
             accept_marker_content_type(&values).is_err(),
             "{values:?} must be rejected"
         );
     }
-    // One acceptable value among invalid duplicates is enough: the gate is
-    // the same "any declared type is acceptable" rule as documents.
-    assert!(
-        accept_marker_content_type(&["text/html".to_string(), "text/plain".to_string()]).is_ok()
-    );
+    // Multiple values are fine only when ALL of them are marker types.
+    assert!(accept_marker_content_type(&[
+        "text/plain".to_string(),
+        "application/octet-stream".to_string(),
+    ])
+    .is_ok());
 }
 
 #[test]

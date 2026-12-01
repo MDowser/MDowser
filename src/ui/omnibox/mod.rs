@@ -539,12 +539,17 @@ pub(crate) fn show_omnibox(
     // `Down`/`Up` move the selection while the popup is open. Consumed so
     // the keys never scroll the page behind the field; egui already queued a
     // focus-direction move for them during `begin_pass`, so that is cancelled
-    // too (the field keeps the keyboard).
+    // too (the field keeps the keyboard). `consume_key` ignores an extra
+    // Shift, so unshifted arrows MUST be gated explicitly: Shift+Arrow is a
+    // text-selection gesture in the focused field, not a list move (the same
+    // rule Tab-completion applies below).
     if popup_open {
         let mut handled = false;
-        let down = ui
-            .ctx()
-            .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown));
+        let shift = ui.ctx().input(|i| i.modifiers.shift);
+        let down = !shift
+            && ui
+                .ctx()
+                .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown));
         if down && !suggest.items.is_empty() {
             // With nothing picked yet the first `Down` lands on the FIRST
             // row; the cursor already sits there, so incrementing would skip
@@ -558,9 +563,10 @@ pub(crate) fn show_omnibox(
             ui.data_mut(|d| d.insert_temp(suggest_id, suggest.clone()));
             handled = true;
         }
-        let up = ui
-            .ctx()
-            .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp));
+        let up = !shift
+            && ui
+                .ctx()
+                .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp));
         if up && !suggest.items.is_empty() {
             // Symmetric: the first `Up` picks the LAST row.
             suggest.selected = if suggest.explicit {
@@ -578,7 +584,6 @@ pub(crate) fn show_omnibox(
         // not lock `Tab`, so egui's own focus traversal must be cancelled or
         // the keyboard would leave the field along with the completion.
         // `Shift+Tab` (reverse traversal) is left alone.
-        let shift = ui.ctx().input(|i| i.modifiers.shift);
         let tab_key = !shift
             && ui
                 .ctx()

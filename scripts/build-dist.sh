@@ -159,24 +159,48 @@ sweep_apple_double() {
     sweep_xattrs "$1"
 }
 
+# Formats SOURCE_DATE_EPOCH (already derived from the commit above) as a
+# `touch -t` timestamp. Portable: BSD `date -r` and GNU `date -d`, no
+# GNU-only `--mtime`. Shared by the tar and zip paths so both encode the
+# same instant and cannot drift apart.
+repro_stamp() {
+    date -u -d "@$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S 2>/dev/null \
+        || date -u -r "$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S 2>/dev/null
+}
+
+# Normalizes the mtimes of one file or a whole tree to SOURCE_DATE_EPOCH.
+# Zip writers (Info-ZIP, ditto, python zipfile) copy each member's mtime into
+# the archive headers, so the .zip/.app.zip SHAs used to change on every
+# rebuild of the same commit while the .tar.gz path was already stable.
+# Directories are included: a directory entry carries an mtime too.
+normalize_mtimes() {
+    [ -n "${SOURCE_DATE_EPOCH:-}" ] || return 0
+    _nm_stamp="$(repro_stamp || true)"
+    if [ -z "$_nm_stamp" ]; then
+        echo "ERROR: SOURCE_DATE_EPOCH '$SOURCE_DATE_EPOCH' is not a representable date" >&2
+        return 1
+    fi
+    if [ -d "$1" ]; then
+        find "$1" -exec touch -t "$_nm_stamp" {} + || return 1
+    else
+        touch -t "$_nm_stamp" "$1" || return 1
+    fi
+}
+
 # Writes a reproducible `.tar.gz` of the given entries (relative to the
 # current directory) to $1. tar's `c -z` writes the CURRENT wall clock into
 # the gzip header, so repacking the very same staged files produced a
 # different SHA256 and SHA256SUMS.txt could not be regenerated from a commit.
-# Normalize member mtimes to SOURCE_DATE_EPOCH (already derived from the
-# commit above) and ask gzip to omit its timestamp and input name (`-n`).
-# Portable: no GNU-only `--mtime`; macOS bsdtar does not support it. The
-# intermediate tar lives outside the archived tree so it can never be packed
-# into the artifact itself, and BOTH steps must succeed (a plain pipeline
-# would report gzip's status even if tar failed).
+# Normalize member mtimes to SOURCE_DATE_EPOCH and ask gzip to omit its
+# timestamp and input name (`-n`). The intermediate tar lives outside the
+# archived tree so it can never be packed into the artifact itself, and BOTH
+# steps must succeed (a plain pipeline would report gzip's status even if
+# tar failed).
 reproducible_tar_gz() {
     _rtgz_out="$1"
     shift
-    _rtgz_stamp=""
     if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
-        _rtgz_stamp="$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S 2>/dev/null \
-            || date -u -r "$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S 2>/dev/null \
-            || true)"
+        _rtgz_stamp="$(repro_stamp || true)"
         if [ -z "$_rtgz_stamp" ]; then
             echo "ERROR: SOURCE_DATE_EPOCH '$SOURCE_DATE_EPOCH' is not a representable date" >&2
             return 1
@@ -196,13 +220,16 @@ reproducible_tar_gz() {
 }
 
 # Stage dirs live under dist/ and are removed on the success path; a failure
-# under `set -e` (full disk, failed link) used to leave them behind. Best
-# effort, so cleanup can never turn a successful run into a failure.
+# under `set -e` (full disk, failed link) used to leave them behind. The bare
+# `.app` is included: older runs and a failed/manual unzip left a top-level
+# bundle next to the archives, which the release gate correctly rejects.
+# Best effort, so cleanup can never turn a successful run into a failure.
 stage_dirs() {
     rm -rf "$DIST"/.deb-stage "$DIST"/.linux-x86_64 "$DIST"/.linux-aarch64 \
         "$DIST"/.rpmbuild "$DIST"/.win-x64 "$DIST"/.host-stage \
         "$DIST"/.universal-bin "$DIST"/.mac-stage "$DIST"/.flatpak-repo \
-        "$DIST"/.flatpak-build "$DIST"/.flatpak-state 2>/dev/null || true
+        "$DIST"/.flatpak-build "$DIST"/.flatpak-state \
+        "$DIST"/"$APP_UI.app" 2>/dev/null || true
 }
 # `EXIT` (not `0`) for readability: supported by dash, bash and zsh in `sh`
 # mode; the handler is best-effort so it never masks the real exit status.
@@ -693,6 +720,10 @@ zip_of() {
     # $2 = target zip. Verifies the result (fails loudly when empty).
     # `-X` drops the Unix uid/gid extra field (`0x7875`) Info-ZIP would
     # otherwise store, which would leak the builder's numeric uid/gid.
+    # Encode SOURCE_DATE_EPOCH in every member's mtime before packing: each
+    # zip writer copies it into the local/central headers, so a rebuild of
+    # the same commit now reproduces the same SHA256.
+    normalize_mtimes "$1" || return 1
     if have zip; then
         rm -f "$2"
         if [ -d "$1" ]; then
@@ -726,6 +757,7 @@ zip_contents() {
     # (for .exe + README, no staging prefix). $1 = dir, $2 = dest,
     # remaining args = files inside $1 (passed as "$@" so spaces survive).
     dest="$2"; dir="$1"; shift 2
+    normalize_mtimes "$dir" || return 1
     if have zip; then
         rm -f "$dest"
         # `-X`: no Unix uid/gid extra field (see zip_of).
@@ -838,7 +870,15 @@ do_mac() {
     # `ditto` preserves the .app signature/resource metadata better than
     # Info-ZIP, so it packs the macOS artifact when present; the metadata
     # flags keep the AppleDouble sidecars out even if an xattr escapes the
-    # sweep.
+    # sweep. The ditto path packs the same staged tree the fallback hands to
+    # `zip_of`, so normalize here too (the fallback does it internally).
+    if ! normalize_mtimes "$mac_app"; then
+        warn "mac-app-universal (mtime normalization failed)"
+        rm -f "$DIST/.universal-bin"
+        rm -rf "$mac_stage"
+        unset arm_bin x64_bin mac_stage mac_app mac_zip
+        return 0
+    fi
     rm -f "$mac_zip"
     if have ditto \
         && (cd "$mac_stage" && ditto -c -k --keepParent --norsrc --noqtn --noextattr "$APP_UI.app" "$mac_zip") \
@@ -1398,36 +1438,15 @@ case "$MODE" in
     *) run_dist_gate --require --allow-mixed ;;
 esac
 
-# Checksums of FINAL files only (no dirs, no dotfiles, no self-inclusion).
-# Space-safe: no `xargs` splitting (filenames with spaces stay intact).
-# `shasum` is macOS/Perl, `sha256sum` is GNU coreutils: accept either.
-if have shasum; then
-    _HASH="shasum -a 256"
-elif have sha256sum; then
-    _HASH="sha256sum"
-else
-    echo "ERROR: no SHA-256 tool (need shasum or sha256sum)" >&2
+# Checksums of FINAL files only (no dirs, no dotfiles, no metadata, no
+# self-inclusion). The release gate owns the writer now, so the file it
+# writes and the gate that verifies it use ONE artifact definition; python3
+# is already mandatory for the gate above. `latest.txt` stays unchecksummed
+# (marker metadata, not a downloadable build), as it always has.
+if ! "$ROOT/scripts/check-dist.sh" --write-sums "$DIST"; then
+    echo "ERROR: could not write $DIST/SHA256SUMS.txt" >&2
     exit 1
 fi
-rm -f "$DIST/SHA256SUMS.txt"
-(cd "$DIST" && {
-    for f in *; do
-        # `if`, not `[ ] && [ ] &&`: with `set -e` a failing last member of an
-        # `&&` list would abort the loop (and the script) when the name that
-        # sorts last is skipped (`SHA256SUMS.txt`).
-        #
-        # `latest.txt` is release METADATA (the in-app update marker), not a
-        # downloadable build: CI omits it from the checksums. A manual
-        # `gh release upload` therefore uploads the checksummed artifacts
-        # PLUS this marker, which stays deliberately unchecksummed.
-        if [ -f "$f" ] && [ "$f" != "SHA256SUMS.txt" ] && [ "$f" != "latest.txt" ]; then
-            # shellcheck disable=SC2086: `_HASH` is a command plus its args
-            # (`shasum -a 256` vs `sha256sum`); splitting is intended.
-            $_HASH "$f"
-        fi
-    done
-} > SHA256SUMS.txt)
-unset _HASH
 
 # Update marker: the SAME bare `<ver>\n` asset CI adds in the publish job, so
 # a locally built release can be uploaded by hand without forgetting it. The

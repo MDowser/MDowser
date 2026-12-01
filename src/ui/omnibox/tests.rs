@@ -245,6 +245,48 @@ fn enter_uses_an_explicitly_selected_suggestion() {
     assert!(tab.address_dirty, "the caller navigates from the field");
 }
 
+/// `Shift+Arrow` is a text-selection gesture in the focused field, not a
+/// suggestion pick. `consume_key` ignores an extra Shift, so the arrow
+/// handlers must check the modifier themselves (as Tab completion does).
+#[test]
+fn shift_arrows_leave_the_suggestion_selection_alone() {
+    let ctx = egui::Context::default();
+    crate::ui::theme::apply(&ctx);
+    let (history, bookmarks) = stores();
+    let mut tab = Tab::new(1);
+    let _ = frame(&ctx, &mut tab, &history, &bookmarks, true, Vec::new());
+    let suggest_id = address_id(1, "address-bar").with("suggest");
+    let explicit = || {
+        ctx.data_mut(|d| d.get_temp::<super::SuggestState>(suggest_id))
+            .is_some_and(|state| state.explicit)
+    };
+    assert!(!explicit(), "an untouched list has no highlighted row");
+    let shift_down = egui::Event::Key {
+        key: egui::Key::ArrowDown,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::SHIFT,
+    };
+    // egui updates `InputState::modifiers` from ModifiersChanged, which a
+    // real window system sends alongside the key (winit does).
+    let _ = frame(
+        &ctx,
+        &mut tab,
+        &history,
+        &bookmarks,
+        true,
+        vec![
+            egui::Event::ModifiersChanged(egui::Modifiers::SHIFT),
+            shift_down,
+        ],
+    );
+    assert!(
+        !explicit(),
+        "Shift+Down selects text in the field, not a suggestion"
+    );
+}
+
 /// The first `Up` mirrors the first `Down`: it picks the LAST row (no row is
 /// selected until the user picks one).
 #[test]
